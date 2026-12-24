@@ -13,6 +13,10 @@ The binder must be in Scryfall's order for that set, with a gap for each missing
 
 Hold the phone flat above the page. Tilt slightly if there is glare, and watch for your own shadow.
 
+## Prices
+
+Prices are Scryfall's US dollar market prices, converted to Canadian dollars at the European Central Bank's daily rate (from frankfurter.dev). They refresh once a day, or with "Update prices". They are a guide, not what a Canadian shop will charge.
+
 ## Good to know
 
 - Everything is stored in this browser on this phone. Clearing its site data deletes it, so export a CSV now and then.

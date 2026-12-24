@@ -7,7 +7,7 @@ async function fetchOk(url) {
     let r = null;
     try { r = await fetch(url); } catch { /* offline or dropped: retry below */ }
     if (r?.ok) return r;
-    if (n === 3 || (r && r.status !== 429 && r.status < 500)) throw new Error('Could not reach Scryfall. Check your connection and try again.');
+    if (n === 3 || (r && r.status !== 429 && r.status < 500)) throw new Error(`Could not reach ${new URL(url).host}. Check your connection and try again.`);
     await wait(1000 * 2 ** n);
   }
 }
@@ -17,8 +17,7 @@ export async function listSets() {
   return data.filter(s => s.card_count && !s.digital).map(s => ({ code: s.code, name: s.name, date: s.released_at || '', count: s.card_count }));
 }
 
-// Downloads a set once: the card list in Scryfall's order, and a fingerprint of each picture.
-export async function downloadSet({ code, name }, progress) {
+async function fetchCards(code) {
   const cards = [];
   let url = `${API}/cards/search?q=${encodeURIComponent('e:' + code)}&unique=prints&order=set&include_extras=true&include_variations=true`;
   while (url) {
@@ -27,6 +26,23 @@ export async function downloadSet({ code, name }, progress) {
     url = page.has_more ? page.next_page : null;
     if (url) await wait(500);
   }
+  return cards;
+}
+
+// US dollar prices as { card id: [regular, foil] }, with null where Scryfall has none.
+const toPrices = cards => Object.fromEntries(cards.map(({ id, prices: p = {} }) => [id, [p.usd, p.usd_foil ?? p.usd_etched].map(v => v == null ? null : +v)]));
+export const fetchPrices = async code => toPrices(await fetchCards(code));
+
+// Canadian dollars per US dollar, from the European Central Bank's daily rates.
+export async function fetchRate() {
+  const { rates, date } = await (await fetchOk('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CAD')).json();
+  if (!(rates?.CAD > 0)) throw new Error('No exchange rate');
+  return { cad: rates.CAD, date };
+}
+
+// Downloads a set once: the card list in Scryfall's order, and a fingerprint of each picture.
+export async function downloadSet({ code, name }, progress) {
+  const cards = await fetchCards(code);
   const jobs = [];
   cards.forEach((c, card) => {
     for (const u of c.image_uris ? [c.image_uris] : (c.card_faces || []).map(f => f.image_uris).filter(Boolean)) jobs.push({ card, src: u.small });
@@ -42,7 +58,7 @@ export async function downloadSet({ code, name }, progress) {
       progress(++done / jobs.length);
     }
   }));
-  return { code, name, entries, cards: cards.map(c => ({
+  return { code, name, entries, prices: toPrices(cards), cards: cards.map(c => ({
     id: c.id, num: c.collector_number, name: c.name, rarity: c.rarity, lang: c.lang, finishes: c.finishes || [],
     img: (c.image_uris || c.card_faces?.[0]?.image_uris)?.small || '' })) };
 }

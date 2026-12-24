@@ -42,6 +42,8 @@ dialog::backdrop { background:#000a; }
 .opts { display:grid; gap:6px; } .opt { display:flex; gap:10px; align-items:center; text-align:left; padding:6px; width:100%; } .opt img { width:38px; border-radius:3px; } .opt small { color:var(--dim); display:block; }
 .step { display:flex; align-items:center; gap:14px; justify-content:space-between; padding:8px 0; } .step output { min-width:24px; text-align:center; font-weight:600; } .step div { display:flex; align-items:center; gap:8px; }
 .sum { display:flex; justify-content:space-between; align-items:center; gap:12px; } .filter { margin:8px 0; } .filter button { flex:1; }
+.sum b { display:block; } .rate { color:var(--dim); font-size:14px; } .rate button { white-space:nowrap; }
+.price { font-weight:600; font-size:14px; margin-top:auto; } .step small { display:block; color:var(--dim); }
 .list { display:grid; grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:8px; margin-top:12px; }
 .sets { display:grid; gap:6px; margin-top:10px; max-height:60dvh; overflow:auto; }
 progress { width:100%; accent-color:var(--go); }

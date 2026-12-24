@@ -29,7 +29,8 @@
   <section id="scans" class="scans" aria-label="Scanned pages"></section>
 </main>
 <main id="cards" hidden>
-  <div class="sum"><p id="sum"></p><button id="csv">Export CSV</button></div>
+  <div class="sum"><p><span id="sum"></span><b id="worth"></b></p><button id="csv">Export CSV</button></div>
+  <div class="sum rate"><span id="asOf"></span><button id="reprice">Update prices</button></div>
   <div class="filter" id="filter"><button data-f="all" class="on">All</button><button data-f="have">Have</button><button data-f="missing">Missing</button></div>
   <input id="find" type="search" placeholder="Name or number" aria-label="Search cards">
   <div id="list" class="list"></div>

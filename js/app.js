@@ -1,5 +1,5 @@
 import * as db from './store.js';
-import { listSets, downloadSet } from './scryfall.js';
+import { listSets, downloadSet, fetchPrices, fetchRate } from './scryfall.js';
 import { apply, slotCentre, CARD_W, CARD_H } from './recognize.js';
 
 const $ = id => document.getElementById(id);
@@ -27,6 +27,31 @@ async function record(slot, pos) {
   }
   if (pos != null && !total(set.cards[pos])) { const c = set.cards[pos]; await setCount(c, foilOnly(c) ? 0 : 1, foilOnly(c) ? 1 : 0); slot.added = pos; }
   slot.card = pos;
+}
+
+// ---------- prices ----------
+// Kept in localStorage per set as { at, usd: { card id: [regular, foil] } } and refreshed daily, like Scryfall's own prices.
+const DAY = 864e5, read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full: prices just reload next time */ } };
+let rate = read('rate'), prices = null;
+const cad = v => v == null || !rate ? null : v * rate.cad;
+const money = v => v == null ? 'No price' : v.toLocaleString('en-CA', { style: 'currency', currency: 'CAD' });
+const each = (c, foil) => cad(prices?.usd[c.id]?.[foil ? 1 : 0]);
+// The version you own if you own one, otherwise the cheapest way to get the card.
+function price(c) {
+  const o = owned.get(c.id);
+  if (o) return each(c, !o.n);
+  const p = [each(c, false), each(c, true)].filter(v => v != null);
+  return p.length ? Math.min(...p) : null;
+}
+const worth = c => { const o = owned.get(c.id); return o ? o.n * (each(c, false) ?? 0) + o.f * (each(c, true) ?? 0) : 0; };
+async function refreshPrices(force) {
+  const code = set.code, old = x => force || !x || Date.now() - x.at > DAY;
+  const [r, p] = await Promise.allSettled([
+    old(rate) ? fetchRate().then(v => save('rate', rate = { ...v, at: Date.now() })) : null,
+    old(prices) ? fetchPrices(code).then(usd => { const v = { at: Date.now(), usd }; save('prices:' + code, v); if (set.code === code) prices = v; }) : null]);
+  drawCards();
+  if (r.status === 'rejected' || p.status === 'rejected') { if (force || !rate || !prices) toast('Could not update prices. Check your connection.'); } else if (force) toast('Prices updated.');
 }
 
 // ---------- scanning ----------
@@ -101,7 +126,7 @@ async function review(s) {
   const crop = await crops(s);
   const tiles = s.slots.map((x, i) => {
     const c = set.cards[x.card ?? x.expected], missing = x.status === 'empty' || x.status === 'behind';
-    const label = x.status === 'check' ? 'Tap to check' : x.status === 'behind' ? `Missing. ${num(x.behind)} shows through` : missing ? 'Missing' : owned.get(c.id)?.f ? 'Foil' : 'Have';
+    const label = x.status === 'check' ? 'Tap to check' : x.status === 'behind' ? `Missing. ${num(x.behind)} shows through` : missing ? 'Missing' : `${owned.get(c.id)?.f ? 'Foil' : 'Have'}${price(c) == null ? '' : `, ${money(price(c))}`}`;
     return el('button', { className: `tile ${missing ? 'missing' : x.status}`, onclick: () => fix(s, i) },
       x.status === 'check' ? crop(i) : pic(c), el('b', { textContent: x.status === 'check' ? `Pocket ${i + 1}` : c ? `#${c.num} ${c.name}` : 'Empty pocket' }), el('em', { textContent: label }));
   });
@@ -141,7 +166,7 @@ async function fix(s, i) {
 function counts(c) {
   const box = el('div'), draw = () => {
     const o = owned.get(c.id) || { n: 0, f: 0 };
-    const line = (name, key) => el('div', { className: 'step' }, name, el('div', {},
+    const line = (name, key) => el('div', { className: 'step' }, el('span', {}, name, el('small', { textContent: money(each(c, key === 'f')) })), el('div', {},
       el('button', { textContent: '−', ariaLabel: `One less ${name}`, disabled: !o[key], onclick: () => change(key, -1) }), el('output', { textContent: o[key] }), el('button', { textContent: '+', ariaLabel: `One more ${name}`, onclick: () => change(key, 1) })));
     box.replaceChildren(...(foilOnly(c) ? [] : [line('Regular', 'n')]), ...(c.finishes.some(f => f !== 'nonfoil') ? [line('Foil', 'f')] : []),
       ...(o.n && !o.f && c.finishes.includes('foil') ? [el('button', { textContent: 'It is a foil', onclick: async () => { await setCount(c, o.n - 1, 1); draw(); drawCards(); } })] : []));
@@ -161,15 +186,17 @@ function drawCards() {
   if (!set) { $('sum').textContent = 'Choose a set to see its cards.'; $('list').replaceChildren(); return; }
   const have = set.cards.filter(total).length, q = $('find').value.trim();
   $('sum').textContent = `${have} of ${set.cards.length} cards, ${set.cards.length - have} missing`;
+  $('worth').textContent = !prices || !rate ? 'Prices not loaded yet' : `Yours are worth about ${money(set.cards.reduce((t, c) => t + worth(c), 0))} CAD`;
+  $('asOf').textContent = !prices || !rate ? '' : `Prices from ${new Date(prices.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}, at $1 US = $${rate.cad.toFixed(2)} Canadian`;
   $('list').replaceChildren(...(q ? match(q) : set.cards.keys().toArray?.() ?? [...set.cards.keys()]).filter(p => filter === 'all' || (filter === 'have') === !!total(set.cards[p])).map(p => {
     const c = set.cards[p], o = owned.get(c.id);
     return el('button', { className: `tile ${o ? 'have' : 'missing'}`, onclick: () => show(`#${c.num} ${c.name}`, null, el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%' , className: 'tile' }, pic(c)), counts(c))) },
-      pic(c), el('b', { textContent: `#${c.num} ${c.name}` }), el('em', { textContent: o ? [o.n && `${o.n}`, o.f && `${o.f} foil`].filter(Boolean).join(', ') : 'Missing' }));
+      pic(c), el('b', { textContent: `#${c.num} ${c.name}` }), el('em', { textContent: o ? [o.n && `${o.n}`, o.f && `${o.f} foil`].filter(Boolean).join(', ') : 'Missing' }), el('span', { className: 'price', textContent: money(price(c)) }));
   }));
 }
 async function exportCsv() {
-  const sets = new Map((await db.all('sets')).map(s => [s.code, s])), rows = [['Name', 'Set code', 'Set name', 'Collector number', 'Foil', 'Quantity', 'Scryfall ID']];
-  for (const s of sets.values()) for (const c of s.cards) { const o = owned.get(c.id); if (o?.n) rows.push([c.name, s.code.toUpperCase(), s.name, c.num, 'normal', o.n, c.id]); if (o?.f) rows.push([c.name, s.code.toUpperCase(), s.name, c.num, 'foil', o.f, c.id]); }
+  const sets = new Map((await db.all('sets')).map(s => [s.code, s])), rows = [['Name', 'Set code', 'Set name', 'Collector number', 'Foil', 'Quantity', 'Scryfall ID', 'Price each (CAD)']];
+  for (const s of sets.values()) { const p = read('prices:' + s.code), at = (c, k) => cad(p?.usd[c.id]?.[k])?.toFixed(2) ?? ''; for (const c of s.cards) { const o = owned.get(c.id); if (o?.n) rows.push([c.name, s.code.toUpperCase(), s.name, c.num, 'normal', o.n, c.id, at(c, 0)]); if (o?.f) rows.push([c.name, s.code.toUpperCase(), s.name, c.num, 'foil', o.f, c.id, at(c, 1)]); } }
   if (rows.length === 1) return toast('Nothing to export yet. Scan a page first.');
   const csv = rows.map(r => r.map(v => /[",\n]/.test(v) ? `"${String(v).replaceAll('"', '""')}"` : v).join(',')).join('\r\n');
   const a = el('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: 'mtg-collection.csv' });
@@ -194,17 +221,17 @@ async function pickSet(s) {
   if (!full) {
     const bar = el('progress', { max: 1, value: 0 });
     show(s.name, null, el('p', { textContent: 'Getting this set ready. This happens once, then it is stored on your phone.' }), bar);
-    try { full = await downloadSet(s, v => { bar.value = v; }); await db.put('sets', full); } catch (e) { toast(e.message); return chooseSet(); }
+    try { const { prices: usd, ...rest } = await downloadSet(s, v => { bar.value = v; }); full = rest; save('prices:' + s.code, { at: Date.now(), usd }); await db.put('sets', full); } catch (e) { toast(e.message); return chooseSet(); }
   }
   dlg.close(); await useSet(full);
 }
 async function useSet(full) {
-  set = full; localStorage.set = full.code;
+  set = full; localStorage.set = full.code; prices = read('prices:' + full.code);
   worker.postMessage({ code: full.code, entries: full.entries });
   scans = (await db.all('scans')).filter(s => s.set === full.code).sort((a, b) => b.id - a.id);
   $('setBtn').textContent = full.name; $('pick').disabled = false;
   if (!stream) { $('camText').textContent = 'Fit all nine pockets in the frame. Hold the phone flat above the page, and tilt slightly if you see glare.'; $('camStart').hidden = false; }
-  drawScans(); drawCards();
+  drawScans(); drawCards(); refreshPrices();
 }
 
 // ---------- camera ----------
@@ -227,7 +254,7 @@ $('file').onchange = async () => {
   for (const f of [...$('file').files]) { try { const b = await createImageBitmap(f); scan(shrink(b, b.width, b.height)); } catch { toast(`Could not open ${f.name}.`); } }
   $('file').value = '';
 };
-$('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; $('find').oninput = drawCards;
+$('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; $('reprice').onclick = () => set && refreshPrices(true); $('find').oninput = drawCards;
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(o => o.classList.toggle('on', o === b));
   $('scan').hidden = b.dataset.tab !== 'scan'; $('cards').hidden = b.dataset.tab !== 'cards'; drawCards();

@@ -58,6 +58,6 @@ export function relight(px, w, h, print) {
   return { dark: ratio.sort((a, b) => a - b)[ratio.length >> 1], ...best };
 }
 
-// Not worth showing: nearly black, not the card's picture any more, or hazy and hard to recognise besides. `likeness` is how
+// Not worth showing: nearly black, not the card's picture any more, mostly haze, or hazy and hard to recognise besides. `likeness` is how
 // sure the reading of the page was, 0 to 1. The limits come from looking at 341 real photos.
-export const poor = ({ dark, same, crisp }, likeness) => dark > 5 || same < .3 || (likeness < .5 && (same < .55 || crisp < .3));
+export const poor = ({ dark, same, crisp }, likeness) => dark > 5 || same < .3 || crisp < .2 || (likeness < .5 && (same < .55 || crisp < .3));

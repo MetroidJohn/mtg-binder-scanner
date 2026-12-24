@@ -31,7 +31,7 @@ async function record(slot, pos) {
 }
 
 // ---------- prices ----------
-// Kept in localStorage per set as { at, usd: { card id: [regular, foil] } } and refreshed daily, like Scryfall's own prices.
+// Kept in localStorage per set as { at, usd: { card id: [regular, foil, TCGplayer id] } } and refreshed daily, like Scryfall's own prices.
 const DAY = 864e5, read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full: prices just reload next time */ } };
 let rate = read('rate'), prices = null;
@@ -50,7 +50,7 @@ async function refreshPrices(force) {
   const code = set.code, old = x => force || !x || Date.now() - x.at > DAY;
   const [r, p] = await Promise.allSettled([
     old(rate) ? fetchRate().then(v => save('rate', rate = { ...v, at: Date.now() })) : null,
-    old(prices) ? fetchPrices(code).then(usd => { const v = { at: Date.now(), usd }; save('prices:' + code, v); if (set.code === code) prices = v; }) : null]);
+    old(prices) || Object.values(prices.usd)[0]?.length < 3 ? fetchPrices(code).then(usd => { const v = { at: Date.now(), usd }; save('prices:' + code, v); if (set.code === code) prices = v; }) : null]);
   drawCards();
   if (r.status === 'rejected' || p.status === 'rejected') { if (force || !rate || !prices) toast('Could not update prices. Check your connection.'); } else if (force) toast('Prices updated.');
 }
@@ -161,14 +161,14 @@ async function fix(s, i) {
   const search = el('input', { type: 'search', placeholder: 'Other: name or number' });
   search.oninput = () => { const q = search.value.trim(); q ? list.replaceChildren(...match(q).slice(0, 12).map(option)) : suggest(); };
   show(`Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), x.status === 'sure' ? counts(set.cards[x.card]) : null)),
-    x.status === 'sure' ? store(set.cards[x.card]) : null,
+    ...(x.status === 'sure' ? [tcgplayer(set.cards[x.card]), store(set.cards[x.card])] : []),
     el('p', { className: 'note', textContent: 'Which card is in this pocket?' }), list, el('div', { className: 'row' }, search));
 }
 
 function counts(c) {
   const box = el('div'), draw = () => {
     const o = owned.get(c.id) || { n: 0, f: 0 };
-    const line = (name, key) => el('div', { className: 'step' }, el('span', {}, name, el('small', { textContent: money(each(c, key === 'f')) })), el('div', {},
+    const line = (name, key) => el('div', { className: 'step' }, name, el('div', {},
       el('button', { textContent: '−', ariaLabel: `One less ${name}`, disabled: !o[key], onclick: () => change(key, -1) }), el('output', { textContent: o[key] }), el('button', { textContent: '+', ariaLabel: `One more ${name}`, onclick: () => change(key, 1) })));
     box.replaceChildren(...(foilOnly(c) ? [] : [line('Regular', 'n')]), ...(c.finishes.some(f => f !== 'nonfoil') ? [line('Foil', 'f')] : []),
       ...(o.n && !o.f && c.finishes.includes('foil') ? [el('button', { textContent: 'It is a foil', onclick: async () => { await setCount(c, o.n - 1, 1); draw(); drawCards(); } })] : []));
@@ -178,8 +178,15 @@ function counts(c) {
 }
 
 const CONDITIONS = { NM: 'Near mint', PL: 'Played' };
+const link = (href, ...kids) => el('a', { href, target: '_blank', rel: 'noopener', className: 'offer' }, ...kids);
+function tcgplayer(c) {
+  const [n, f, id] = prices?.usd[c.id] || [];
+  const line = (name, v) => v == null ? null : el('span', { textContent: `${name} ${rate ? `${money(cad(v))} ` : ''}(US$${v.toFixed(2)})` });
+  const lines = [line('Regular', n), line('Foil', f)].filter(Boolean);
+  return el('section', { className: 'store' }, el('h3', { textContent: 'TCGplayer market price' }),
+    link(id ? `https://www.tcgplayer.com/product/${id}` : `https://www.tcgplayer.com/search/magic/product?q=${encodeURIComponent(c.name)}`, ...(lines.length ? lines : [el('span', { textContent: 'No price' })])));
+}
 function store(c) {
-  const link = (href, ...kids) => el('a', { href, target: '_blank', rel: 'noopener', className: 'offer' }, ...kids);
   const box = el('section', { className: 'store' }, el('h3', { textContent: 'Face to Face Games' }));
   const finishes = c.finishes.includes('nonfoil') ? [false] : [];
   if (c.finishes.some(f => f !== 'nonfoil')) finishes.push(true);
@@ -207,10 +214,10 @@ function drawCards() {
   const have = set.cards.filter(total).length, q = $('find').value.trim();
   $('sum').textContent = `${have} of ${set.cards.length} cards, ${set.cards.length - have} missing`;
   $('worth').textContent = !prices || !rate ? 'Prices not loaded yet' : `Yours are worth about ${money(set.cards.reduce((t, c) => t + worth(c), 0))} CAD`;
-  $('asOf').textContent = !prices || !rate ? '' : `Prices from ${new Date(prices.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}, at $1 US = $${rate.cad.toFixed(2)} Canadian`;
+  $('asOf').textContent = !prices || !rate ? '' : `TCGplayer prices from ${new Date(prices.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}, at $1 US = $${rate.cad.toFixed(2)} Canadian`;
   $('list').replaceChildren(...(q ? match(q) : set.cards.keys().toArray?.() ?? [...set.cards.keys()]).filter(p => filter === 'all' || (filter === 'have') === !!total(set.cards[p])).map(p => {
     const c = set.cards[p], o = owned.get(c.id);
-    return el('button', { className: `tile ${o ? 'have' : 'missing'}`, onclick: () => show(`#${c.num} ${c.name}`, null, el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%' , className: 'tile' }, pic(c)), counts(c)), store(c)) },
+    return el('button', { className: `tile ${o ? 'have' : 'missing'}`, onclick: () => show(`#${c.num} ${c.name}`, null, el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%' , className: 'tile' }, pic(c)), counts(c)), tcgplayer(c), store(c)) },
       pic(c), el('b', { textContent: `#${c.num} ${c.name}` }), el('em', { textContent: o ? [o.n && `${o.n}`, o.f && `${o.f} foil`].filter(Boolean).join(', ') : 'Missing' }), el('span', { className: 'price', textContent: money(price(c)) }));
   }));
 }

@@ -29,8 +29,9 @@ async function fetchCards(code) {
   return cards;
 }
 
-// US dollar prices as { card id: [regular, foil] }, with null where Scryfall has none.
-const toPrices = cards => Object.fromEntries(cards.map(({ id, prices: p = {} }) => [id, [p.usd, p.usd_foil ?? p.usd_etched].map(v => v == null ? null : +v)]));
+// TCGplayer market prices in US dollars, as { card id: [regular, foil, TCGplayer product id] }, with null where there is none.
+const toPrices = cards => Object.fromEntries(cards.map(({ id, prices: p = {}, tcgplayer_id: tcg, tcgplayer_etched_id: etched }) =>
+  [id, [...[p.usd, p.usd_foil ?? p.usd_etched].map(v => v == null ? null : +v), tcg ?? etched ?? null]]));
 export const fetchPrices = async code => toPrices(await fetchCards(code));
 
 // Canadian dollars per US dollar, from the European Central Bank's daily rates.

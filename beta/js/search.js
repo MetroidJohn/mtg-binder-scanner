@@ -81,7 +81,7 @@ function settle(P, p, steps) {
     for (let i = 0; i < 1152; i++) for (let c = 0; c < 3; c++) e[c] += x[i] * steps[n + i * 3 + c];
     for (let c = 0; c < 3; c++) e[c] += steps[n + 1152 * 3 + c];
     const lim = (v, m) => Math.max(-m, Math.min(m, v));
-    p = { ...p, x: lim(p.x + lim(e[0], 7), EDGE), y: lim(p.y + lim(e[1], 7), EDGE), k: Math.max(.85, Math.min(1.15, p.k * (1 + lim(e[2], .06)))) };
+    p = { ...p, x: lim(p.x + lim(e[0], 7), EDGE), y: lim(p.y + lim(e[1], 7), EDGE), k: Math.max(.75, Math.min(1.2, p.k * (1 + lim(e[2], .06)))) };
   }
   return p;
 }
@@ -265,8 +265,8 @@ function grid(found) {
 const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) + 40 * Math.abs(a.k - b.k);
 
 // img: { data: RGBA, width, height }. H: the map from page mm to photo pixels, right to within some 5 mm. shape: [across, down].
-// only: the pockets to look at, all of them if left out. starts: per pocket where its card really lies on that map, { dx, dy, k }, if that
-// is known (findPockets in pockets.js says so), or null; the first look then trusts it.
+// only: the pockets to look at, all of them if left out. starts: per pocket where its card really lies on that map, { dx, dy, k } and, if
+// known, its slant { t, e, s }, or null; findPockets in pockets.js says so. The first look then trusts it, or with rough: true begins there.
 // Returns an entry per pocket, null for pockets that were not asked for.
 export function searchPage(img, H, shape, lib, only, starts) {
   R.setGrid(shape);
@@ -275,7 +275,7 @@ export function searchPage(img, H, shape, lib, only, starts) {
   // 1. Place the cards, first by themselves and then where the others say
   const own = all.map(s => settle(P[s], UPRIGHT, lib.steps)), G = starts ? null : grid(all.map(s => ({ s, p: own[s], score: 1 })));
   const places = all.map(s => {
-    if (starts?.[s]) return [{ ...UPRIGHT, x: starts[s].dx, y: starts[s].dy, k: starts[s].k ?? 1 }];
+    if (starts?.[s]) { const { dx, dy, k = 1, t = 0, e = 0, s: skew = 0, rough } = starts[s], p = { x: dx, y: dy, k, t, e, s: skew }; return [rough ? settle(P[s], p, lib.steps) : p]; }
     if (!G) return [own[s]];
     const g = G.at(s), p = settle(P[s], { ...UPRIGHT, x: g.x, y: g.y, k: g.k }, lib.steps), near = apart(p, g) < 4 ? p : { ...UPRIGHT, x: g.x, y: g.y, k: g.k };
     return apart(near, own[s]) > 1.5 && !G.has.has(s) ? [near, own[s]] : [near];
@@ -301,7 +301,7 @@ function verdict(found, lib) {
 function entry({ look, points, lead, p, found }, P, lib) {
   const status = lead >= SURE ? 'sure' : share(points) < LIMITS.empty ? 'empty' : 'check', arts = new Set(), first = [], more = [];
   for (const f of found) { const a = lib.art[f.look]; (arts.has(a) ? more : first).push({ look: f.look, score: share(f.score) }); arts.add(a); }
-  return { status, look: status === 'empty' ? null : look, score: share(points), margin: lead / RANGE, pose: { dx: p.x, dy: p.y, k: p.k }, contrast: contrast(P, p, lib, look), candidates: first.concat(more).slice(0, 6) };
+  return { status, look: status === 'empty' ? null : look, score: share(points), margin: lead / RANGE, pose: { dx: p.x, dy: p.y, k: p.k, t: p.t, e: p.e, s: p.s }, contrast: contrast(P, p, lib, look), candidates: first.concat(more).slice(0, 6) };
 }
 // How strongly the photo shows the patterns of this look, next to how strongly its print does.
 function contrast(P, p, lib, look) {

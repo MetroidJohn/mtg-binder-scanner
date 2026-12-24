@@ -257,7 +257,7 @@ export const SURE = { share: .5, lead: .9 };            // pockets with a card i
 // img: { data: RGBA, width, height }, 1280 pixels on the longest side. kinds: readKinds(the bytes of pockets.bin). grid: [pockets across, pockets down].
 // map: page mm to photo pixels. score: share of the pockets with a card in sight, 0 to 1. sure: false when too little was seen or when
 // another placement, a row or column further, is nearly as good; that one is then in `other`.
-// pockets: per pocket how sure a card is there (p) and where it lies, as a pose of rec.mjs: dx, dy mm from the pocket's centre, k its size.
+// pockets: per pocket how sure a card is there (p) and where it lies, as a pose of recognize.js: dx, dy mm from the pocket's centre, k its size.
 export function findPockets(img, kinds, grid = [3, 3]) {
   R.setGrid(grid);
   const S = shrink(img), cards = [], n = R.POCKETS;
@@ -272,6 +272,11 @@ export function findPockets(img, kinds, grid = [3, 3]) {
   const next = tries.find(t => dist(mid(t.H), mid(best.H)) > .5 * step), close = !!next && best.rank - next.rank < SURE.lead;
   return {
     map: best.H, score: best.total / n, sure: best.total >= SURE.share * n && !close, other: close ? { map: next.H, score: next.total / n } : null,
-    pockets: best.seen.map(({ p, q, m }, s) => { const [cx, cy] = R.slotCentre(s); return { p, dx: m[0] - cx, dy: m[1] - cy, k: (dist(q[0], q[1]) + dist(q[3], q[2])) / 4 / CARD_W + (dist(q[0], q[3]) + dist(q[1], q[2])) / 4 / CARD_H }; }),
+    pockets: best.seen.map(({ p, q, m }, s) => { const [cx, cy] = R.slotCentre(s); return { p, dx: m[0] - cx, dy: m[1] - cy, k: (dist(q[0], q[1]) + dist(q[3], q[2])) / 4 / CARD_W + (dist(q[0], q[3]) + dist(q[1], q[2])) / 4 / CARD_H, ...slant(q) }; }),
   };
+}
+// The turn of a card with these corners, its uneven size and its skew, as search.js uses them.
+function slant([a, b, c, d]) {
+  const half = i => [(b[i] - a[i] + c[i] - d[i]) / 2, (d[i] - a[i] + c[i] - b[i]) / 2], [wx, hx] = half(0), [wy, hy] = half(1), w = Math.hypot(wx, wy) / CARD_W, h = Math.hypot(hx, hy) / CARD_H, t = Math.atan2(wy, wx);
+  return { t, e: (w - h) / (w + h), s: Math.atan2(-hx, hy) - t };
 }

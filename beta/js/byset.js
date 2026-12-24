@@ -5,6 +5,7 @@
 // for where the sure cards put it, in the photo as it is and brightened at the same time, since each shows what the other does not.
 import * as R from './recognize.js';
 import { inside } from './search.js';
+import { layPage } from './layout.js';
 
 const NET = [0, -.022, .022].flatMap(k => [0, -1.6, 1.6, -3.2, 3.2].flatMap(y => [0, -1.6, 1.6, -3.2, 3.2].map(x => ({ x, y, k }))));
 // How many points a look must be ahead of all others of the set: little for the card whose turn it is, for with a few hundred others the
@@ -68,14 +69,14 @@ function closely(views, start, list, named, lib, keep = 6) {
 export function bySet(page, pictures, lib) {
   for (let round = 0; round < 2; round++) {
     // A second round only if the first one found something: then the place and the order are known better.
-    const known = page.slots.flatMap(({ status, look, pose: { dx, dy, k } }, s) => status === 'sure' ? [{ s, look, score: 1, p: { ...inside.UPRIGHT, x: dx, y: dy, k } }] : []);
-    const sets = setsOf(known, lib).map(c => contents(c, lib)), lay = inside.grid(known), open = page.slots.flatMap((x, s) => x.status === 'sure' ? [] : [s]);
-    if (!sets.length || !lay) return;
+    const known = page.slots.flatMap(({ status, look, pose }, s) => status === 'sure' ? [{ s, look, pose }] : []), open = page.slots.flatMap((x, s) => x.status === 'sure' ? [] : [s]);
+    const sets = setsOf(known, lib).map(c => contents(c, lib)); if (!sets.length || !open.length) return;
+    const lay = layPage(pictures[0], page.map, known);
     const names = new Map(sets.flatMap(c => [...c.names])), turns = sets.map(c => turnOf(known, c)), [ax, ay] = R.apply(page.map, 0, 0), [bx, by] = R.apply(page.map, 10, 0);
     let more = false;
     for (const s of open) {
       const due = new Set(turns.flatMap(t => [...t(s)])), views = pictures.map(img => inside.straighten(img, page.map, s, Math.hypot(bx - ax, by - ay) > 60 ? 8 : 4));
-      const found = closely(views, lay.at(s), [...names.keys()], look => due.has(names.get(look)), lib), v = inside.verdict(found, lib), mine = due.has(names.get(v.look));
+      const { dx, dy, ...slant } = lay.at(s), found = closely(views, { ...slant, x: dx, y: dy }, [...names.keys()], look => due.has(names.get(look)), lib), v = inside.verdict(found, lib), mine = due.has(names.get(v.look));
       if (v.lead < (mine ? TURN : ELSE) || (!mine && v.points < SEEN)) continue;
       page.slots[s] = { ...inside.entry(v, views[0], lib), status: 'sure', look: v.look, bySet: true }; more = true;
     }

@@ -4,14 +4,10 @@ import { findPockets } from './pockets.js';
 import { refineByEdges } from './edges.js';
 import { searchPage } from './search.js';
 import { bySet } from './byset.js';
+import { layPage, lies, outline } from './layout.js';
 
-const inverse = ([a, b, c, d, e, f, g, h, i]) => [e * i - f * h, c * h - b * i, b * f - c * e, f * g - d * i, a * i - c * g, c * d - a * f, d * h - e * g, b * g - a * h, a * e - b * d];   // up to a factor, which a map ignores
-// Where a card that lies at a pose on one map lies on another.
-export function moved(s, { dx, dy, k }, from, to) {
-  const [cx, cy] = R.slotCentre(s), w = R.CARD_W / 2 * k, h = R.CARD_H / 2 * k, back = inverse(to);
-  const q = [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => R.apply(back, ...R.apply(from, cx + dx + x, cy + dy + y))), mid = i => q.reduce((t, p) => t + p[i], 0) / 4, side = (a, b) => Math.hypot(q[a][0] - q[b][0], q[a][1] - q[b][1]);
-  return { dx: mid(0) - cx, dy: mid(1) - cy, k: (side(0, 1) + side(2, 3)) / 4 / R.CARD_W + (side(1, 2) + side(3, 0)) / 4 / R.CARD_H };
-}
+// Where a card that lies at a pose in pocket s of one map lies on another, in the same pocket or in another one.
+export const moved = (s, pose, from, to, into = s) => lies(to, into, outline(from, s, pose));
 
 // Lifts what is darker than most of the photo: every spot by how dark its surroundings are, but not across a clear edge, so that the
 // edge of a shadow stays where it is and what is next to it gets no halo.
@@ -82,8 +78,27 @@ function firstLook(img, found, grid, lib) {
   return page;
 }
 
-function closerLook(img, { map, starts, slots }, grid, lib) {
-  const page = { map, slots };
+// Seen from the side, the far column of a page is easily missed, and the page then laid one column over. So if there is no sign of a card
+// along one edge, the places just beyond the opposite edge are looked at, where the known cards say they are. page.starts says how sure
+// findPockets is of a card in each pocket.
+function further(img, page, grid, lib) {
+  const [cols, rows] = grid, all = page.slots.map((_, s) => s), known = all.filter(s => page.slots[s].status === 'sure').map(s => ({ s, pose: page.slots[s].pose })); if (known.length < 2) return page;
+  let lay = null;
+  for (const [i, j] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+    const rim = (i, j) => all.filter(s => i ? s % cols === (i < 0 ? 0 : cols - 1) : Math.floor(s / cols) === (j < 0 ? 0 : rows - 1)), fresh = rim(i, j);
+    if (rim(-i, -j).some(s => page.slots[s].status === 'sure' || page.starts[s]?.p > .3)) continue;
+    const map = (lay ||= layPage(img, page.map, known)).map([i, j]), there = fresh.filter(s => { const [x, y] = R.apply(map, ...R.slotCentre(s)); return x > 0 && y > 0 && x < img.width && y < img.height; });
+    const out = there.length ? searchPage(img, map, grid, lib, there, all.map(() => ({ ...lay.card, rough: true }))) : [];
+    if (!out.some(x => x?.status === 'sure' && x.margin > CLEAR)) continue;
+    // Every pocket is now called by the number of the one i across and j down from it
+    return { map, starts: [], slots: all.map(s => { const old = s + i + j * cols, x = fresh.includes(s) ? out[s] : page.slots[old]; return !x ? { status: 'empty', look: null, score: 0, margin: 0, pose: { dx: 0, dy: 0, k: 1 }, contrast: 0, candidates: [] } : fresh.includes(s) ? x : { ...x, pose: moved(old, x.pose, page.map, map, s) }; }) };
+  }
+  return page;
+}
+const CLEAR = .15;                                    // a margin that chance hardly ever gives
+
+function closerLook(img, seen, grid, lib) {
+  const { map, starts, slots } = further(img, seen, grid, lib), page = { map, slots };
   // The pockets that are still open get another look: with the page laid along the straight edges of its cards, then in brighter light,
   // and last among the cards of the set that the page seems to be from.
   const again = (img, map, starts) => {

@@ -1,0 +1,44 @@
+# Once a week, makes fingerprints of new cards and adds them to the `library` branch, where the app reads them.
+name: Card library
+on:
+  schedule:
+    - cron: '11 10 * * 2'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [tools/library.py, tools/basis.npz, .github/workflows/library.yml]
+permissions:
+  contents: write
+concurrency: library
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      # The pictures of all cards, already small. Only needed when every fingerprint has to be made anew.
+      - uses: actions/cache@v4
+        with:
+          path: kept
+          key: pictures-${{ github.run_id }}
+          restore-keys: pictures-
+      - name: Add new cards
+        run: |
+          pip install --quiet numpy pillow
+          mkdir -p published
+          # What was published before is kept as it is. Only if there never was any, everything is built; not because a download failed.
+          code=0; git ls-remote --exit-code --heads origin library > /dev/null || code=$?
+          if [ $code -eq 0 ]; then git fetch --depth=1 origin library; git archive -o published.tar FETCH_HEAD; tar -xf published.tar -C published
+          elif [ $code -ne 2 ]; then exit $code; fi
+          python3 tools/library.py out published --keep kept/pictures.npz
+      - name: Save to the library branch
+        run: |
+          [ -f out/library.json ] || exit 0
+          git checkout --orphan new-library
+          git rm -rfq --cached .
+          git --work-tree=out add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Card library $(date -u +%F)"
+          git push -f origin HEAD:refs/heads/library

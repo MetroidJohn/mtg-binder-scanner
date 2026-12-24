@@ -177,7 +177,8 @@ def from_scryfall():
     """Every paper card, from the file that Scryfall makes once a day for this purpose. Two questions to its server, not a hundred thousand."""
     lists = json.loads(get('https://api.scryfall.com/bulk-data'))['data']
     out = []
-    for c in json.loads(get(next(l for l in lists if l['type'] == 'default_cards')['download_uri'])):
+    # One card per line
+    for c in map(json.loads, get(next(l for l in lists if l['type'] == 'default_cards')['jsonl_download_uri']).splitlines()):
         if 'paper' not in c['games'] or c['oversized'] or c['layout'] in EXTRA or c['set_type'] in ('token', 'memorabilia') or c.get('image_status') in ('missing', 'placeholder'):
             continue
         faces = [f for f in ([c] if 'image_uris' in c else c.get('card_faces', [])) if 'image_uris' in f]

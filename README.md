@@ -1,5 +1,7 @@
 # Binder Scanner
 
+> **Binder Scanner has been replaced by [Mega Scanner 9000](https://github.com/MetroidJohn/mega-scanner-9000).** Its page leads there, except on phones whose cards have not come over yet: open the new app, and it asks.
+
 Catalogue a Magic: The Gathering binder with your phone, a whole page at a time. Pick a set, photograph each page (3x3, or 4 across by 3 down), and the app works out which card is in every pocket and which are missing.
 
 ## Using it

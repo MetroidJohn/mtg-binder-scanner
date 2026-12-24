@@ -5,12 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#14201b">
 <title>Binder Scanner</title>
+<script>
+// Mega Scanner 9000 has taken over from this app. This leads there if there are no cards here, or if they have come over already.
+try { if (localStorage.getItem('beta:moved') === 'done' || !(localStorage.getItem('set') || localStorage.getItem('test'))) location.replace('../mega-scanner-9000/'); } catch { /* it stays */ }
+</script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.png">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <header>
+  <p class="moved"><a href="../mega-scanner-9000/">Mega Scanner 9000 is the new app. Open it to bring your cards over.</a></p>
   <button id="setBtn" class="set">Choose a set</button>
   <nav><button data-tab="scan" class="on">Scan</button><button data-tab="cards">Cards</button><button data-tab="boxes">Box Search</button></nav>
 </header>

@@ -38,14 +38,14 @@ dialog::backdrop { background:#000a; }
 .tile.sure,.tile.have { border-color:var(--ok); } .tile.check { border-color:var(--ask); } .tile.missing img { opacity:.28; } .tile.missing { border-style:dashed; }
 .tile b { overflow-wrap:anywhere; } .tile em { font-style:normal; color:var(--dim); } .tile.check em { color:var(--ask); }
 .row { display:flex; gap:10px; align-items:center; margin-top:12px; flex-wrap:wrap; } .row>button { flex:1; } .row label { flex:1; display:flex; gap:8px; align-items:center; white-space:nowrap; }
-.row label input { width:90px; }
+.row label input { width:90px; } .fresh { margin:0 0 12px; font-size:14px; color:var(--dim); } .fresh span { flex:1; } .fresh>button { flex:none; color:var(--text); }
 .note { color:var(--dim); font-size:14px; margin:10px 0; }
 .pair { display:flex; gap:12px; } .pair canvas { width:38%; aspect-ratio:63/88; border-radius:6px; background:#0b120f; flex:none; align-self:start; } .pair>div { flex:1; min-width:0; }
 .both>* { flex:1; min-width:0; } .both canvas { width:100%; border-radius:4.5%; } .both.big>:not(button) { display:none; }
 .opts { display:grid; gap:6px; } .opt { display:flex; gap:10px; align-items:center; text-align:left; padding:6px; width:100%; } .opt img { width:38px; border-radius:3px; } .opt small { color:var(--dim); display:block; }
 .step { display:flex; align-items:center; gap:14px; justify-content:space-between; padding:8px 0; } .step output { min-width:24px; text-align:center; font-weight:600; } .step div { display:flex; align-items:center; gap:8px; }
 .sum { display:flex; justify-content:space-between; align-items:center; gap:12px; } .filter { margin:8px 0; } .filter button { flex:1; }
-.exports { display:grid; grid-template-columns:1fr 1fr auto; gap:6px; margin:10px 0; } .exports button { padding:6px 10px; line-height:1.3; } .preview { width:100%; height:56dvh; border:1px solid var(--line); border-radius:12px; background:var(--bg); } .exports small { display:block; font-size:12px; color:var(--dim); } #csv { color:var(--dim); font-size:14px; min-height:36px; }
+.exports { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; } .exports button { flex:1 1 40%; padding:6px 10px; line-height:1.3; } .exports #csv { flex:0 1 72px; } .preview { width:100%; height:56dvh; border:1px solid var(--line); border-radius:12px; background:var(--bg); } .exports small { display:block; font-size:12px; color:var(--dim); } .exports .due { color:var(--ask); } #csv { color:var(--dim); font-size:14px; min-height:36px; }
 .sum b { display:block; } .rate { color:var(--dim); font-size:14px; } .rate button { white-space:nowrap; }
 .price { font-weight:600; font-size:14px; margin-top:auto; }
 .store { margin-top:14px; border-top:1px solid var(--line); padding-top:12px; display:grid; gap:8px; } .store h3 { margin:0; font-size:16px; } .store .note { margin:0; }

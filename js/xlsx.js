@@ -1,6 +1,7 @@
 // Writes the collection as a spreadsheet: its whole value at the top, then a line per set that drops down the cards you own from it.
 // An .xlsx file is a zip of small XML files; both are simple enough to write here without a library.
 // Totals are formulas, so they follow if a number is changed. Each also carries its result, for apps that only preview.
+import { part, zip } from './zip.js';
 
 // sets: [{ name, cards: [{ num, name, count, each }] }], where `each` is in dollars, or null without a price.
 export function collectionSheet(sets, title, note) {
@@ -31,7 +32,7 @@ export function collectionSheet(sets, title, note) {
     + `<row r="3" ht="40" customHeight="1">${T('A3', note, S.note)}${E(S.note, 'B3', 'C3', 'D3', 'E3')}</row>`
     + `<row r="4">${T('A4', 'No.', S.headRight)}${T('B4', 'Card', S.head)}${T('C4', 'I own', S.headRight)}${T('D4', 'Worth each', S.headRight)}${T('E4', 'Worth', S.headRight)}</row>`
     + `${rows.join('')}</sheetData><mergeCells count="${merged.length}">${merged.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells><pageMargins left="0.5" right="0.5" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup orientation="portrait" fitToHeight="0"/></worksheet>`;
-  return zip({
+  return zip(Object.entries({
     '[Content_Types].xml': `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${[['workbook', 'sheet.main'], ['worksheets/sheet1', 'worksheet'], ['styles', 'styles'], ['sharedStrings', 'sharedStrings']].map(([f, t]) => `<Override PartName="/xl/${f}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.${t}+xml"/>`).join('')}</Types>`,
     '_rels/.rels': rels([['officeDocument', 'xl/workbook.xml']]),
     'xl/workbook.xml': `${XML}<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="${REL}"><bookViews><workbookView/></bookViews><sheets><sheet name="Collection" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">Collection!$1:$4</definedName></definedNames><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`,
@@ -39,7 +40,7 @@ export function collectionSheet(sets, title, note) {
     'xl/worksheets/sheet1.xml': sheet,
     'xl/styles.xml': styles(),
     'xl/sharedStrings.xml': `${XML}<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" uniqueCount="${text.length}">${text.map(t => `<si><t xml:space="preserve">${escape(t)}</t></si>`).join('')}</sst>`,
-  });
+  }).map(([name, xml]) => part(name, xml)), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
 }
 
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -61,21 +62,4 @@ function styles() {
     + `<borders count="4">${border()}${border('hair', 'C9D3CD')}${border('thin', '1F6B46')}${border('thin', '8FBFA5')}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`
     + `<cellXfs count="${Object.keys(LOOKS).length}">${Object.values(LOOKS).map(([f, l, b, n, h, w, i]) => `<xf numFmtId="${n}" fontId="${f}" fillId="${l}" borderId="${b}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"${h ? ` horizontal="${h}"` : ''}${w ? ' wrapText="1"' : ''}${i ? ' indent="1"' : ''}/></xf>`).join('')}</cellXfs>`
     + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
-}
-
-// ---------- zip, without compression ----------
-const TABLE = Uint32Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
-const crc = b => { let c = ~0; for (const x of b) c = TABLE[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0; };
-function zip(files) {
-  const out = [], list = [], utf8 = new TextEncoder();
-  const bytes = parts => Uint8Array.from(parts.flatMap(([v, size]) => Array.from({ length: size }, (_, i) => (v / 2 ** (8 * i)) & 255)));
-  let at = 0, dir = 0;
-  for (const [name, content] of Object.entries(files)) {
-    const n = utf8.encode(name), d = utf8.encode(content), same = [[20, 2], [0x800, 2], [0, 2], [0, 2], [0x5a21, 2], [crc(d), 4], [d.length, 4], [d.length, 4], [n.length, 2], [0, 2]];
-    out.push(bytes([[0x04034b50, 4], ...same]), n, d);
-    list.push(bytes([[0x02014b50, 4], [20, 2], ...same, [0, 2], [0, 2], [0, 2], [0, 4], [at, 4]]), n);
-    at += 30 + n.length + d.length; dir += 46 + n.length;
-  }
-  const count = Object.keys(files).length;
-  return new Blob([...out, ...list, bytes([[0x06054b50, 4], [0, 2], [0, 2], [count, 2], [count, 2], [dir, 4], [at, 4], [0, 2]])], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }

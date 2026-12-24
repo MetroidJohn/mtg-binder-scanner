@@ -11,6 +11,8 @@ Catalogue a Magic: The Gathering binder with your phone, a whole page at a time.
 5. The Cards tab lists what you have and what is missing. "Spreadsheet" saves everything you own as a file for Google Sheets or Excel: the value of the whole collection at the top, then a line per set that drops down the cards you own from it, with how many and what they are worth. "CSV" is for importing into other sites. "Show friends" makes one web page of the collection, with your own photo of each card in it, next to the official picture, to send to friends. Nothing is uploaded: only the people you send it to have it. Shadows and glare are evened out by comparing each photo with the card's print (`js/light.js`). Switch it to "All my sets" to search everything you own; each result shows its set, page and pocket.
 6. Tap a card you own in the Cards tab to see your own copy, cut out of the photo of its page, next to the official picture. This works for as long as the page stays in the Scan tab's list.
 
+7. "Backup" in the Cards tab saves everything in one file: cards, counts, and pages with their photos. Send it to Google Drive or keep it anywhere off the phone. "Load a backup" brings it all back, on the same phone or a new one, and can also add what is missing to a phone that already has cards. The file is a small web page with a zip archive behind it (`js/backup.js`).
+
 The binder must be in Scryfall's order for that set, with a gap for each missing card.
 
 Hold the phone flat above the page. Tilt slightly if there is glare, and watch for your own shadow.
@@ -39,7 +41,7 @@ Tapping a card also looks up its current price and stock at Face to Face Games (
 
 ## Good to know
 
-- Everything is stored in this browser on this phone, about half a megabyte per page. Clearing its site data deletes it, so save a spreadsheet now and then.
+- Everything is stored in this browser on this phone, about half a megabyte per page. Clearing its site data deletes it, so make a backup now and then.
 - Foils cannot be told apart reliably from a photo, so cards are saved as regular unless they only exist in foil.
 - Empty pockets are see-through. A card from a later page showing through is recognised as such, and the pocket counts as missing.
 - Scanning a page twice never adds copies, and never removes cards you already have. The better photo of each card is kept, and so are your own corrections (`js/pages.js`).

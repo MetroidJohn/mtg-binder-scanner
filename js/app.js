@@ -3,6 +3,7 @@ import { listSets, downloadSet, fetchPrices, fetchRate, fetchLowest, fetchBoxes,
 import { lookUp, lookUpBox, lookUpDeck, boxName, searchUrl, slug } from './facetoface.js';
 import { collectionSheet } from './xlsx.js';
 import { collectionPage } from './page.js';
+import { saveBackup, readBackup, restore, summary } from './backup.js';
 import { shows, quality, merge, doubt } from './pages.js';
 import { relight, poor } from './light.js';
 import { SHOPS, FACE_TO_FACE, delivered, readShop, bySet, indexSets, matchShop, deckTitle } from './boxshops.js';
@@ -560,7 +561,7 @@ function drawEverything() {
   $('listNote').textContent = !mine.length ? 'No cards yet. Scan a page first.' : !found.length ? 'None of your cards match.' : found.length > LIMIT ? `Showing the first ${LIMIT} of ${found.length}. Type a name to narrow it down.` : '';
 }
 function drawCards() {
-  $('listNote').textContent = '';
+  $('listNote').textContent = ''; drawBackup();
   if (everything) return drawEverything();
   if (!set) { $('sum').textContent = 'Choose a set to see its cards.'; $('list').replaceChildren(); return; }
   const have = set.cards.filter(total).length, q = $('find').value.trim(), places = placesIn(scans, set.cards);
@@ -665,6 +666,78 @@ async function exportCsv() {
   download(new Blob([csv], { type: 'text/csv' }), 'mtg-collection.csv');
 }
 
+// ---------- backup ----------
+// `backup` in localStorage says when the last one was made and what it held: { at, cards, pages }.
+const lastBackup = () => sane(read('backup'), v => v.at > 0 && v.cards >= 0);
+const sinceBackup = last => { const n = owned.size - last.cards; return n > 0 ? `${n} new card${n === 1 ? '' : 's'} since ${day(last.at).replace(/, \d+$/, '')}` : ''; };
+function drawBackup() {
+  const last = lastBackup(), note = $('backedUp');
+  if (!note) return;
+  note.textContent = !owned.size ? 'Save or load your cards' : !last ? 'You have none yet' : sinceBackup(last) || `Made ${day(last.at).replace(/, \d+$/, '')}`;
+  note.classList.toggle('due', !!owned.size && (!last || !!sinceBackup(last)));
+}
+const allData = async () => { const [sets, shots, mine] = await Promise.all(['sets', 'scans', 'owned'].map(db.all)); return { sets, scans: shots, owned: mine }; };
+function openBackup() {
+  const last = lastBackup(), make = el('button', { className: 'primary', textContent: 'Make a backup', onclick: () => makeBackup(make) });
+  show('Backup', null, el('p', { textContent: 'Your cards and page photos are only on this phone. A backup is one file with all of them. Keep it somewhere else, like Google Drive, and you can get everything back on this phone or a new one.' }),
+    owned.size ? el('p', { className: 'note', textContent: last ? `Last backup: ${day(last.at)}. ${sinceBackup(last) ? `${sinceBackup(last).replace(/ since .*/, '')} since then.` : 'No new cards since then.'}` : 'You have no backup yet.' }) : null,
+    el('div', { className: 'row' }, owned.size ? make : null, loadButton(openBackup)));
+}
+const makeBackup = button => busily(button, async say => {
+  const data = await allData(), made = Date.now(), file = new File([await saveBackup({ ...data, open: set?.code, shapes: Object.fromEntries(data.sets.map(s => [s.code, read('grid:' + s.code)]).filter(([, g]) => g)) },
+    { made, day: day(made), address: new URL('.', location).href, progress: (n, all) => say(`Page ${n} of ${all}\u2026`) })], `My Magic backup ${today()}.html`, { type: 'text/html' });
+  const kept = () => { save('backup', { at: made, cards: data.owned.length, pages: data.scans.length }); drawBackup(); }, send = { files: [file], title: 'My Magic backup' };
+  const keep = note => {
+    download(file, file.name); kept();
+    show('Backup saved', openBackup, note && el('p', { textContent: note }), el('p', { textContent: `Look for \u201c${file.name}\u201d in your Downloads. If this phone gets lost, so does that file, so put a copy in Google Drive:` }),
+      el('ol', {}, el('li', { textContent: 'Open the Google Drive app and tap New (+), then Upload.' }), el('li', { textContent: 'Pick the file in your Downloads.' })), link('https://drive.google.com/drive/my-drive', 'Open Google Drive'));
+  };
+  const size = `${Math.max(.1, file.size / 1048576).toFixed(1)} MB`, sent = () => { kept(); show('Backup sent', openBackup, el('p', { textContent: `Check that \u201c${file.name}\u201d is where you sent it. In Google Drive, look under Recent.` }), link('https://drive.google.com/drive/recent', 'Open Google Drive')); };
+  const share = () => navigator.share(send).then(sent, e => { if (e.name !== 'AbortError') keep('Your phone could not send the file directly, so it was saved instead.'); });
+  show('Your backup is ready', openBackup, el('p', { textContent: `${summary(data)}, ${size} in all.` }),
+    navigator.canShare?.(send) ? el('p', { className: 'note', textContent: 'Tap Send, pick Drive from the list, then tap Save.' }) : null,
+    el('div', { className: 'opts' }, navigator.canShare?.(send) ? el('button', { className: 'primary', textContent: 'Send to Google Drive', onclick: share }) : null, el('button', { textContent: 'Save on this phone', onclick: () => keep() })));
+});
+
+const loadButton = back => el('button', { textContent: 'Load a backup', onclick: () => askBackup(back) });
+// Asks for the file, the first time or after one that cannot be used.
+function askBackup(back, wrong) {
+  const input = el('input', { type: 'file', hidden: true, accept: '.html,.htm,.zip,text/html,application/zip,application/octet-stream', onchange: () => { if (input.files[0]) loadBackup(input.files[0], back); } });
+  show('Load a backup', back, el('p', { textContent: wrong || 'Choose the file called \u201cMy Magic backup\u201d with a date.' }),
+    /Android/.test(navigator.userAgent) ? el('p', { className: 'note', textContent: 'If it is in Google Drive, look for Drive in the list that opens. It can be behind the three lines at the top left.' }) : null,
+    el('div', { className: 'row' }, el('button', { className: 'primary', textContent: wrong ? 'Choose another file' : 'Choose the file', onclick: () => input.click() }), input));
+}
+async function loadBackup(file, back) {
+  const bar = el('progress', { max: 1, value: 0 }), title = 'Load a backup';
+  show(title, null, el('p', { textContent: 'Checking the file\u2026' }), bar);
+  let saved, here;
+  try {
+    saved = await readBackup(file, (n, all) => { bar.value = n / all; });
+    while (pagesLeft()) await new Promise(ok => setTimeout(ok, 300));
+    here = await allData();
+  } catch (e) { return bar.isConnected && dlg.open ? askBackup(back, e.message) : null; }
+  if (!bar.isConnected || !dlg.open) return; // closed meanwhile
+  const what = `Backup from ${day(saved.made)}: ${summary(saved)}.`, load = replace => inTurn(async () => {
+    show(title, null, el('p', { textContent: 'Loading\u2026' }), el('progress'));
+    const { sets, scans: pages, owned: cards } = restore(await allData(), saved, replace);
+    await db.change({ sets, scans: pages, owned: cards }, replace ? ['scans', 'owned'] : []);
+    for (const [code, g] of Object.entries(saved.shapes)) if (replace || !read('grid:' + code)) save('grid:' + code, g);
+    owned = new Map((await db.all('owned')).map(o => [o.id, o]));
+    if (!lastBackup() || replace) save('backup', { at: saved.made, cards: saved.owned.length, pages: saved.scans.length });
+    const open = await db.get('sets', !set || replace ? saved.open : set.code);
+    if (open) await useSet(open);
+    if (everything) await showEverything(true); else library = null;
+    dlg.close(); toast(`Done. You now have ${summary({ owned: [...owned.values()], scans: await db.all('scans') })}.`);
+  }).catch(e => show(title, back, el('p', { textContent: `${e.message} Nothing was changed.` })));
+  if (!here.owned.length && !here.scans.length) return show(title, back, el('p', { textContent: what }), el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Load it', onclick: () => load(false) })));
+  const choose = () => show(title, back, el('p', { textContent: what }), el('p', { textContent: `This phone already has ${summary(here)}.` }),
+    el('div', { className: 'opts' }, el('button', { className: 'opt', onclick: () => load(false) }, el('span', {}, 'Add what is missing here', el('small', { textContent: 'Everything on this phone stays.' }))),
+      el('button', { className: 'opt', onclick: sure }, el('span', {}, 'Go back to this backup', el('small', { textContent: 'The cards and pages on this phone are replaced.' })))));
+  const sure = () => show('Are you sure?', choose, el('p', { textContent: `The ${summary(here)} on this phone will be removed. You will have what is in the backup: ${summary(saved)}.` }),
+    el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Yes, replace them', onclick: () => load(true) })));
+  choose();
+}
+
 // ---------- sets ----------
 async function chooseSet() {
   const have = await db.all('sets'), box = el('div', { className: 'sets' }), search = el('input', { type: 'search', placeholder: 'Set name or code', ariaLabel: 'Search sets' });
@@ -675,7 +748,7 @@ async function chooseSet() {
       el('button', { className: 'opt', onclick: () => pickSet(s) }, el('span', {}, s.name, el('small', { textContent: `${s.code.toUpperCase()}, ${s.count} cards${have.some(h => h.code === s.code) ? ', on this phone' : ''}` })))));
   };
   search.oninput = draw; draw();
-  show('Choose a set', null, search, box);
+  show('Choose a set', null, have.length ? null : el('div', { className: 'row fresh' }, el('span', { textContent: 'Had the app on another phone?' }), loadButton(chooseSet)), search, box);
   try { const on = new Set(have.map(h => h.code)); sets = (await listSets()).sort((a, b) => on.has(b.code) - on.has(a.code) || b.date.localeCompare(a.date)); draw(); } catch (e) { toast(have.length ? 'Offline: showing sets on this phone.' : e.message); }
 }
 async function pickSet(s) {
@@ -731,7 +804,7 @@ $('file').onchange = async () => {
   for (const f of files) { try { const b = await createImageBitmap(f); coming--; await take(b, b.width, b.height, grid); b.close(); } catch { coming--; showBusy(); toast(`Could not open ${f.name}.`); } }
   $('file').value = '';
 };
-$('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; if ($('xlsx')) $('xlsx').onclick = exportExcel; if ($('page')) $('page').onclick = exportPage; $('reprice').onclick = async () => { if (!set) return; await refreshPrices(true); if (everything) refreshOthers(true); };
+$('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; if ($('xlsx')) $('xlsx').onclick = exportExcel; if ($('page')) $('page').onclick = exportPage; if ($('backup')) $('backup').onclick = openBackup; $('reprice').onclick = async () => { if (!set) return; await refreshPrices(true); if (everything) refreshOthers(true); };
 $('scope').onclick = e => { if (e.target.dataset.s) showEverything(e.target.dataset.s === 'all'); }; $('find').oninput = drawCards;
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(o => o.classList.toggle('on', o === b));

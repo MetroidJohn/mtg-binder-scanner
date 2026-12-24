@@ -1,0 +1,48 @@
+import { fingerprint } from './recognize.js';
+const API = 'https://api.scryfall.com';
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+async function fetchOk(url) {
+  for (let n = 0; ; n++) {
+    let r = null;
+    try { r = await fetch(url); } catch { /* offline or dropped: retry below */ }
+    if (r?.ok) return r;
+    if (n === 3 || (r && r.status !== 429 && r.status < 500)) throw new Error('Could not reach Scryfall. Check your connection and try again.');
+    await wait(1000 * 2 ** n);
+  }
+}
+
+export async function listSets() {
+  const { data } = await (await fetchOk(`${API}/sets`)).json();
+  return data.filter(s => s.card_count && !s.digital).map(s => ({ code: s.code, name: s.name, date: s.released_at || '', count: s.card_count }));
+}
+
+// Downloads a set once: the card list in Scryfall's order, and a fingerprint of each picture.
+export async function downloadSet({ code, name }, progress) {
+  const cards = [];
+  let url = `${API}/cards/search?q=${encodeURIComponent('e:' + code)}&unique=prints&order=set&include_extras=true&include_variations=true`;
+  while (url) {
+    const page = await (await fetchOk(url)).json();
+    cards.push(...page.data);
+    url = page.has_more ? page.next_page : null;
+    if (url) await wait(500);
+  }
+  const jobs = [];
+  cards.forEach((c, card) => {
+    for (const u of c.image_uris ? [c.image_uris] : (c.card_faces || []).map(f => f.image_uris).filter(Boolean)) jobs.push({ card, src: u.small });
+  });
+  const canvas = document.createElement('canvas'), g = canvas.getContext('2d', { willReadFrequently: true });
+  const entries = new Array(jobs.length);
+  let next = 0, done = 0;
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    while (next < jobs.length) {
+      const i = next++, bmp = await createImageBitmap(await (await fetchOk(jobs[i].src)).blob());
+      canvas.width = bmp.width; canvas.height = bmp.height; g.drawImage(bmp, 0, 0); bmp.close();
+      entries[i] = { card: jobs[i].card, fp: fingerprint(g.getImageData(0, 0, canvas.width, canvas.height)) };
+      progress(++done / jobs.length);
+    }
+  }));
+  return { code, name, entries, cards: cards.map(c => ({
+    id: c.id, num: c.collector_number, name: c.name, rarity: c.rarity, lang: c.lang, finishes: c.finishes || [],
+    img: (c.image_uris || c.card_faces?.[0]?.image_uris)?.small || '' })) };
+}

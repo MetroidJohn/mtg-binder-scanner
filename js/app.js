@@ -1,0 +1,243 @@
+import * as db from './store.js';
+import { listSets, downloadSet } from './scryfall.js';
+import { apply, slotCentre, CARD_W, CARD_H } from './recognize.js';
+
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('show'), 3500); };
+
+let set = null, owned = new Map(), scans = [], filter = 'all', waiting = 0;
+const worker = new Worker('js/worker.js', { type: 'module' }), jobs = new Map();
+worker.onmessage = ({ data }) => { const j = jobs.get(data.id); jobs.delete(data.id); data.error ? j.no(new Error(data.error)) : j.ok(data.result); };
+worker.onerror = () => { for (const j of jobs.values()) j.no(new Error('Recognition stopped. Reload the app.')); jobs.clear(); };
+
+// ---------- collection ----------
+const total = c => { const o = owned.get(c.id); return o ? o.n + o.f : 0; };
+const foilOnly = c => c.finishes.length > 0 && !c.finishes.includes('nonfoil');
+async function setCount(card, n, f) {
+  const o = { id: card.id, set: set.code, n: Math.max(0, n), f: Math.max(0, f) };
+  if (o.n + o.f) { owned.set(card.id, o); await db.put('owned', o); } else { owned.delete(card.id); await db.del('owned', card.id); }
+}
+// A scan adds a card only if it was not owned yet, so scanning a page twice never double counts.
+async function record(slot, pos) {
+  if (slot.added != null && slot.added !== pos) {
+    const c = set.cards[slot.added], o = owned.get(c.id);
+    if (o && o.n + o.f === 1) await setCount(c, 0, 0);
+    slot.added = null;
+  }
+  if (pos != null && !total(set.cards[pos])) { const c = set.cards[pos]; await setCount(c, foilOnly(c) ? 0 : 1, foilOnly(c) ? 1 : 0); slot.added = pos; }
+  slot.card = pos;
+}
+
+// ---------- scanning ----------
+const MAX = 1280;
+function shrink(src, w, h) {
+  const k = Math.min(1, MAX / Math.max(w, h)), c = el('canvas', { width: Math.round(w * k), height: Math.round(h * k) });
+  c.getContext('2d', { willReadFrequently: true }).drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+function recognize(canvas, start) {
+  const img = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height), id = crypto.randomUUID();
+  return new Promise((ok, no) => { jobs.set(id, { ok, no }); worker.postMessage({ id, code: set.code, pixels: img.data.buffer, width: img.width, height: img.height, start, next: scans[0]?.start != null ? scans[0].start + 9 : 0 }, [img.data.buffer]); });
+}
+const showBusy = () => { $('busy').textContent = waiting ? `Reading ${waiting} page${waiting > 1 ? 's' : ''}…` : ''; };
+async function scan(canvas) {
+  const home = set.code;
+  waiting++; showBusy();
+  try {
+    const [r, photo] = await Promise.all([recognize(canvas), new Promise(ok => canvas.toBlob(ok, 'image/jpeg', .85))]);
+    if (set.code !== home) return toast('That page was dropped because the set changed. Scan it again.');
+    if (r.aligned < 2) return toast('No binder page found. Get all nine pockets in frame and try again.');
+    const s = { id: Date.now() + Math.random(), set: home, photo, map: r.map, start: r.start, startSure: r.startSure, slots: r.slots };
+    for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p); }
+    const same = s.start == null || !s.startSure ? -1 : scans.findIndex(o => o.start === s.start);
+    if (same >= 0) { // Rescanned page: replace the old entry, but keep track of what it added.
+      scans[same].slots.forEach((o, i) => {
+        const x = s.slots[i];
+        if (x.status === 'check' && o.status === 'sure') Object.assign(x, { status: 'sure', card: o.card });
+        if (o.added != null && x.added == null) x.added = o.added;
+      });
+      await db.del('scans', scans[same].id); scans.splice(same, 1);
+    }
+    scans.unshift(s); await db.put('scans', s); drawScans();
+    navigator.vibrate?.(s.slots.some(x => x.status === 'check') ? [60, 60, 60] : 40);
+  } catch (e) { toast(e.message); } finally { waiting--; showBusy(); }
+}
+
+const num = p => p == null ? '?' : `#${set.cards[p]?.num ?? '?'}`;
+const title = s => s.start == null ? 'Page order unknown' : `${s.start % 9 ? '' : `Page ${s.start / 9 + 1}, `}${num(s.start)} to ${num(Math.min(s.start + 8, set.cards.length - 1))}`;
+function drawScans() {
+  $('scans').replaceChildren(...scans.map(s => {
+    const n = k => s.slots.filter(x => x.status === k).length, ask = n('check'), gone = n('empty') + n('behind');
+    return el('button', { className: 'scan', onclick: () => review(s) },
+      el('span', { className: 'dots' }, ...s.slots.map(x => el('i', { className: x.status }))),
+      el('span', {}, el('b', { textContent: title(s) }), el('span', { textContent: `${n('sure')} cards, ${gone} missing` }), ask ? el('span', { className: 'ask', textContent: `, ${ask} to check` }) : null));
+  }));
+}
+
+// ---------- dialogs ----------
+const dlg = $('dlg');
+function show(name, back, ...body) {
+  dlg.replaceChildren(el('div', { className: 'top' }, back && el('button', { textContent: 'Back', onclick: back }), el('h2', { textContent: name }), el('button', { textContent: 'Close', onclick: () => dlg.close() })), ...body.filter(Boolean));
+  if (!dlg.open) dlg.showModal();
+  dlg.scrollTop = 0;
+}
+dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
+const pic = c => c?.img ? el('img', { src: c.img, alt: '', loading: 'lazy' }) : el('div', { className: 'noimg' });
+
+async function crops(s) {
+  const bmp = await createImageBitmap(s.photo);
+  return i => {
+    const [cx, cy] = slotCentre(i), p = s.slots[i].pose || { dx: 0, dy: 0, k: 1 }, w = CARD_W * p.k / 2, h = CARD_H * p.k / 2;
+    const q = [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => apply(s.map, cx + p.dx + x, cy + p.dy + y));
+    const xs = q.map(v => v[0]), ys = q.map(v => v[1]), x = Math.min(...xs), y = Math.min(...ys);
+    const c = el('canvas', { width: 252, height: 352 });
+    c.getContext('2d').drawImage(bmp, x, y, Math.max(...xs) - x, Math.max(...ys) - y, 0, 0, 252, 352);
+    return c;
+  };
+}
+
+async function review(s) {
+  const crop = await crops(s);
+  const tiles = s.slots.map((x, i) => {
+    const c = set.cards[x.card ?? x.expected], missing = x.status === 'empty' || x.status === 'behind';
+    const label = x.status === 'check' ? 'Tap to check' : x.status === 'behind' ? `Missing. ${num(x.behind)} shows through` : missing ? 'Missing' : owned.get(c.id)?.f ? 'Foil' : 'Have';
+    return el('button', { className: `tile ${missing ? 'missing' : x.status}`, onclick: () => fix(s, i) },
+      x.status === 'check' ? crop(i) : pic(c), el('b', { textContent: x.status === 'check' ? `Pocket ${i + 1}` : c ? `#${c.num} ${c.name}` : 'Empty pocket' }), el('em', { textContent: label }));
+  });
+  const from = el('input', { value: s.start == null ? '' : set.cards[s.start]?.num ?? '', ariaLabel: 'Number of the first card on this page', size: 4 });
+  const redo = async () => {
+    const at = set.cards.findIndex(c => c.num.toLowerCase() === from.value.trim().toLowerCase());
+    if (at < 0) return toast('There is no card with that number in this set.');
+    toast('Reading the page again…');
+    try {
+      const b = await createImageBitmap(s.photo), r = await recognize(shrink(b, b.width, b.height), at);
+      for (let i = 0; i < 9; i++) { const next = r.slots[i], p = next.status === 'sure' ? next.card : null; next.added = s.slots[i].added; next.card = next.status === 'check' ? next.card : null; if (next.status !== 'check') await record(next, p); }
+      Object.assign(s, { slots: r.slots, start: at, startSure: true, map: r.map });
+      await db.put('scans', s); drawScans(); review(s);
+    } catch (e) { toast(e.message); }
+  };
+  show(title(s), null, s.startSure ? null : el('p', { className: 'note', textContent: 'This page could sit in more than one place in the set. Enter the number of its first card below, then tap Reread.' }), el('div', { className: 'grid9' }, ...tiles),
+    el('div', { className: 'row' }, el('label', {}, 'First card number', from), el('button', { textContent: 'Reread', onclick: redo })),
+    el('div', { className: 'row' }, el('button', { textContent: 'Remove from list', onclick: async () => { scans = scans.filter(o => o !== s); await db.del('scans', s.id); drawScans(); dlg.close(); toast('Removed from the list. Your cards are unchanged.'); } })));
+}
+
+async function fix(s, i) {
+  const x = s.slots[i], crop = await crops(s);
+  const choose = async p => {
+    await record(x, p); x.status = p == null ? 'empty' : 'sure'; if (p == null) x.behind = null;
+    await db.put('scans', s); drawScans(); review(s);
+  };
+  const option = p => { const c = set.cards[p]; return el('button', { className: 'opt', onclick: () => choose(p) }, pic(c), el('span', {}, c.name, el('small', { textContent: `#${c.num}${p === x.expected ? ', belongs in this pocket' : ''}` }))); };
+  const list = el('div', { className: 'opts' });
+  const suggest = () => list.replaceChildren(...[...new Set([x.expected, ...x.candidates.map(c => c.card)])].filter(p => p != null && set.cards[p]).slice(0, 4).map(option));
+  suggest();
+  const search = el('input', { type: 'search', placeholder: 'Other: name or number' });
+  search.oninput = () => { const q = search.value.trim(); q ? list.replaceChildren(...match(q).slice(0, 12).map(option)) : suggest(); };
+  show(`Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), x.status === 'sure' ? counts(set.cards[x.card]) : null)),
+    el('p', { className: 'note', textContent: 'Which card is in this pocket?' }), list, el('div', { className: 'row' }, search));
+}
+
+function counts(c) {
+  const box = el('div'), draw = () => {
+    const o = owned.get(c.id) || { n: 0, f: 0 };
+    const line = (name, key) => el('div', { className: 'step' }, name, el('div', {},
+      el('button', { textContent: '−', ariaLabel: `One less ${name}`, disabled: !o[key], onclick: () => change(key, -1) }), el('output', { textContent: o[key] }), el('button', { textContent: '+', ariaLabel: `One more ${name}`, onclick: () => change(key, 1) })));
+    box.replaceChildren(...(foilOnly(c) ? [] : [line('Regular', 'n')]), ...(c.finishes.some(f => f !== 'nonfoil') ? [line('Foil', 'f')] : []),
+      ...(o.n && !o.f && c.finishes.includes('foil') ? [el('button', { textContent: 'It is a foil', onclick: async () => { await setCount(c, o.n - 1, 1); draw(); drawCards(); } })] : []));
+  };
+  const change = async (k, d) => { const o = { n: 0, f: 0, ...owned.get(c.id) }; o[k] += d; await setCount(c, o.n, o.f); draw(); drawCards(); };
+  draw(); return box;
+}
+
+// ---------- card list ----------
+function match(q) {
+  q = q.toLowerCase().replace(/^#/, '');
+  const exact = [], rest = [];
+  set.cards.forEach((c, p) => { if (c.num.toLowerCase() === q) exact.push(p); else if (c.name.toLowerCase().includes(q)) rest.push(p); });
+  return [...exact, ...rest];
+}
+function drawCards() {
+  if (!set) { $('sum').textContent = 'Choose a set to see its cards.'; $('list').replaceChildren(); return; }
+  const have = set.cards.filter(total).length, q = $('find').value.trim();
+  $('sum').textContent = `${have} of ${set.cards.length} cards, ${set.cards.length - have} missing`;
+  $('list').replaceChildren(...(q ? match(q) : set.cards.keys().toArray?.() ?? [...set.cards.keys()]).filter(p => filter === 'all' || (filter === 'have') === !!total(set.cards[p])).map(p => {
+    const c = set.cards[p], o = owned.get(c.id);
+    return el('button', { className: `tile ${o ? 'have' : 'missing'}`, onclick: () => show(`#${c.num} ${c.name}`, null, el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%' , className: 'tile' }, pic(c)), counts(c))) },
+      pic(c), el('b', { textContent: `#${c.num} ${c.name}` }), el('em', { textContent: o ? [o.n && `${o.n}`, o.f && `${o.f} foil`].filter(Boolean).join(', ') : 'Missing' }));
+  }));
+}
+async function exportCsv() {
+  const sets = new Map((await db.all('sets')).map(s => [s.code, s])), rows = [['Name', 'Set code', 'Set name', 'Collector number', 'Foil', 'Quantity', 'Scryfall ID']];
+  for (const s of sets.values()) for (const c of s.cards) { const o = owned.get(c.id); if (o?.n) rows.push([c.name, s.code.toUpperCase(), s.name, c.num, 'normal', o.n, c.id]); if (o?.f) rows.push([c.name, s.code.toUpperCase(), s.name, c.num, 'foil', o.f, c.id]); }
+  if (rows.length === 1) return toast('Nothing to export yet. Scan a page first.');
+  const csv = rows.map(r => r.map(v => /[",\n]/.test(v) ? `"${String(v).replaceAll('"', '""')}"` : v).join(',')).join('\r\n');
+  const a = el('a', { href: URL.createObjectURL(new Blob([csv], { type: 'text/csv' })), download: 'mtg-collection.csv' });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+// ---------- sets ----------
+async function chooseSet() {
+  const have = await db.all('sets'), box = el('div', { className: 'sets' }), search = el('input', { type: 'search', placeholder: 'Set name or code', ariaLabel: 'Search sets' });
+  let sets = have.map(s => ({ code: s.code, name: s.name, count: s.cards.length, date: '' }));
+  const draw = () => {
+    const q = search.value.trim().toLowerCase();
+    box.replaceChildren(...sets.filter(s => !q || s.code === q || s.name.toLowerCase().includes(q)).sort((a, b) => (b.code === q) - (a.code === q)).slice(0, 60).map(s =>
+      el('button', { className: 'opt', onclick: () => pickSet(s) }, el('span', {}, s.name, el('small', { textContent: `${s.code.toUpperCase()}, ${s.count} cards${have.some(h => h.code === s.code) ? ', on this phone' : ''}` })))));
+  };
+  search.oninput = draw; draw();
+  show('Choose a set', null, search, box);
+  try { const on = new Set(have.map(h => h.code)); sets = (await listSets()).sort((a, b) => on.has(b.code) - on.has(a.code) || b.date.localeCompare(a.date)); draw(); } catch (e) { toast(have.length ? 'Offline: showing sets on this phone.' : e.message); }
+}
+async function pickSet(s) {
+  let full = await db.get('sets', s.code);
+  if (!full) {
+    const bar = el('progress', { max: 1, value: 0 });
+    show(s.name, null, el('p', { textContent: 'Getting this set ready. This happens once, then it is stored on your phone.' }), bar);
+    try { full = await downloadSet(s, v => { bar.value = v; }); await db.put('sets', full); } catch (e) { toast(e.message); return chooseSet(); }
+  }
+  dlg.close(); await useSet(full);
+}
+async function useSet(full) {
+  set = full; localStorage.set = full.code;
+  worker.postMessage({ code: full.code, entries: full.entries });
+  scans = (await db.all('scans')).filter(s => s.set === full.code).sort((a, b) => b.id - a.id);
+  $('setBtn').textContent = full.name; $('pick').disabled = false;
+  if (!stream) { $('camText').textContent = 'Fit all nine pockets in the frame. Hold the phone flat above the page, and tilt slightly if you see glare.'; $('camStart').hidden = false; }
+  drawScans(); drawCards();
+}
+
+// ---------- camera ----------
+let stream = null;
+async function startCamera() {
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) throw 0;
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'environment', width: { ideal: 2560 }, height: { ideal: 1440 } } });
+    $('video').srcObject = stream; await $('video').play();
+    $('video').hidden = $('guide').hidden = false; $('camMsg').hidden = true; $('shoot').disabled = false;
+  } catch { stream = null; $('camText').textContent = 'The camera is not available. Allow camera access in your browser settings, or use From photos.'; }
+}
+const stopCamera = () => { stream?.getTracks().forEach(t => t.stop()); stream = null; $('video').hidden = $('guide').hidden = true; $('camMsg').hidden = false; $('shoot').disabled = true; };
+document.addEventListener('visibilitychange', () => { if (document.hidden && stream) stopCamera(); });
+
+$('camStart').onclick = startCamera;
+$('shoot').onclick = () => { const v = $('video'); if (!v.videoWidth) return; v.classList.remove('flash'); void v.offsetWidth; v.classList.add('flash'); scan(shrink(v, v.videoWidth, v.videoHeight)); };
+$('pick').onclick = () => $('file').click();
+$('file').onchange = async () => {
+  for (const f of [...$('file').files]) { try { const b = await createImageBitmap(f); scan(shrink(b, b.width, b.height)); } catch { toast(`Could not open ${f.name}.`); } }
+  $('file').value = '';
+};
+$('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; $('find').oninput = drawCards;
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(o => o.classList.toggle('on', o === b));
+  $('scan').hidden = b.dataset.tab !== 'scan'; $('cards').hidden = b.dataset.tab !== 'cards'; drawCards();
+});
+$('filter').onclick = e => { if (!e.target.dataset.f) return; filter = e.target.dataset.f; for (const b of $('filter').children) b.classList.toggle('on', b === e.target); drawCards(); };
+
+(async () => {
+  owned = new Map((await db.all('owned')).map(o => [o.id, o]));
+  navigator.storage?.persist?.();
+  const last = localStorage.set && await db.get('sets', localStorage.set);
+  last ? await useSet(last) : chooseSet();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();

@@ -1,1 +1,41 @@
-# mtg-binder-scanner
+# Binder Scanner
+
+Catalogue a Magic: The Gathering binder with your phone, nine cards at a time. Pick a set, photograph each 3x3 page, and the app works out which card is in every pocket and which are missing.
+
+## Using it
+
+1. Choose the set. Its card list and picture fingerprints are downloaded from Scryfall once, then kept on the phone.
+2. Fit all nine pockets in the frame and tap the round button. You can turn the page while it reads the last one. "From photos" takes existing pictures, several at once.
+3. Green pockets are saved. Orange ones need a tap to confirm. Tap any pocket to change it, add copies or mark a foil.
+4. The Cards tab lists what you have and what is missing, and exports a CSV.
+
+The binder must be in Scryfall's order for that set, with a gap for each missing card.
+
+Hold the phone flat above the page. Tilt slightly if there is glare, and watch for your own shadow.
+
+## Good to know
+
+- Everything is stored in this browser on this phone. Clearing its site data deletes it, so export a CSV now and then.
+- Foils cannot be told apart reliably from a photo, so cards are saved as regular unless they only exist in foil.
+- Empty pockets are see-through. A card from a later page showing through is recognised as such, and the pocket counts as missing.
+- Scanning a page twice never adds copies, and never removes cards you already have.
+
+## Running it
+
+No build step: serve the folder with any static web server. The camera only works over `https://` or on `localhost`.
+
+## How recognition works (`js/recognize.js`)
+
+1. Slide a card-sized window over the photo to find cards, then fit the 3x3 grid and straighten the page.
+2. Compare each pocket's artwork with every card in the set, using fingerprints that ignore shadow and colour cast.
+3. Let the recognised cards vote on which page this is, then use that to settle weaker matches and spot cards showing through.
+4. Anything not clear is flagged instead of guessed.
+
+## Tests
+
+Accuracy tests use real card images, which are not stored here.
+
+    npm install sharp
+    python3 test/fetch-cards.py data tdm
+    node test/simulate.mjs data tdm 10 ordered photo
+    node test/photos.mjs data tdm my-photo.jpg

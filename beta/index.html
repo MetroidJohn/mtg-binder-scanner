@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14201b">
+<title>Binder Beta</title>
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg"><link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header>
+  <p class="beta">Beta copy, with its own cards. <a href="../">My real app</a></p>
+  <button id="setBtn" class="set">Choose a set</button>
+  <nav><button data-tab="scan" class="on">Scan</button><button data-tab="cards">Cards</button><button data-tab="boxes">Box Search</button></nav>
+</header>
+<main id="scan">
+  <div id="cam" class="cam">
+    <video id="video" playsinline muted hidden></video>
+    <div id="guide" class="guide" hidden></div>
+    <div id="camMsg" class="cam-msg"><p id="camText">Choose the set you are scanning first.</p><button id="camStart" class="primary" hidden>Start camera</button></div>
+  </div>
+  <div class="shape"><span id="shapeName">Page shape</span><div class="filter" id="layout" role="group" aria-labelledby="shapeName"><button data-g="3,3" class="on" aria-label="3 across, 3 down">3 × 3</button><button data-g="4,3" aria-label="4 across, 3 down">4 × 3</button></div></div>
+  <div class="controls">
+    <button id="pick" disabled>From photos</button>
+    <button id="shoot" class="shoot" aria-label="Scan this page" disabled></button>
+    <span id="busy" class="busy" role="status"></span>
+    <input id="file" type="file" accept="image/*" multiple hidden>
+  </div>
+  <section id="scans" class="scans" aria-label="Scanned pages"></section>
+</main>
+<main id="cards" hidden>
+  <div class="filter" id="scope"><button data-s="one" class="on">This set</button><button data-s="all">All my sets</button></div>
+  <div class="sum"><p><span id="sum"></span><b id="worth"></b></p></div>
+  <div class="exports"><button id="page">Show friends<small>Web page with your photos</small></button><button id="xlsx">Spreadsheet<small>Google Sheets, Excel</small></button><button id="backup">Backup<small id="backedUp">Keep a copy off this phone</small></button><button id="csv">CSV</button></div>
+  <div class="sum rate"><span id="asOf"></span><button id="reprice">Update prices</button></div>
+  <div class="filter" id="filter"><button data-f="all" class="on">All</button><button data-f="have">Have</button><button data-f="missing">Missing</button></div>
+  <input id="find" type="search" placeholder="Name or number" aria-label="Search cards">
+  <div id="list" class="list"></div>
+  <p id="listNote" class="note" role="status"></p>
+</main>
+<main id="boxes" hidden>
+  <div class="filter" id="boxKind"><button data-k="boxes" class="on">Booster boxes</button><button data-k="decks">Commander</button></div>
+  <input id="boxFind" type="search" placeholder="Which set?" aria-label="Search for a set's boxes">
+  <div class="sum rate"><span id="boxAge" role="status"></span><button id="boxRefresh">Refresh</button></div>
+  <div id="boxList"></div>
+</main>
+<dialog id="dlg"></dialog>
+<div id="toast" class="toast" role="status"></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

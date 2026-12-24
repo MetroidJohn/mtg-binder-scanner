@@ -46,6 +46,10 @@ Tapping a card also looks up its current price and stock at Face to Face Games (
 - Empty pockets are see-through. A card from a later page showing through is recognised as such, and the pocket counts as missing.
 - Scanning a page twice never adds copies, and never removes cards you already have. The better photo of each card is kept, and so are your own corrections (`js/pages.js`).
 
+## Beta
+
+`beta/` is a copy of the app to try new things in, at https://metroidjohn.github.io/mtg-binder-scanner/beta/. It has cards and settings of its own (see the top of `beta/js/store.js`), so nothing done there touches the real app. What proves itself there moves to the main folder.
+
 ## Running it
 
 No build step: serve the folder with any static web server. The camera only works over `https://` or on `localhost`.

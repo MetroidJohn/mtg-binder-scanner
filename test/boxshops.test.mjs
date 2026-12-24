@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { bySet, indexSets, matchBox, matchDeck, deckOf, deckTitle, matchShop, delivered, fromShopify, fromAtelier, readShop } from '../js/boxshops.js';
-import { choose } from '../tools/find_lists.mjs';
+import { choose, setNames } from '../tools/find_lists.mjs';
 
 // [TCGplayer id, name, lowest, market] in US dollars. Prices are made up but in proportion.
 const SETS = [
@@ -208,4 +208,16 @@ test('a shop is read list by list: one that is gone is skipped, one that fails t
 test('the daily job picks the usual lists, then the cheapest that add something, in stock first', () => {
   const hit = (key, stock, recent = true) => ({ key, stock, recent }), lists = [{ handle: 'usual', cost: 30, hits: [hit('a', true)] }, { handle: 'empty', cost: 9, hits: [] }, { handle: 'everything', cost: 200, hits: [hit('a', true), hit('b', true), hit('c', false)] }, { handle: 'new-set', cost: 9, hits: [hit('b', true)] }, { handle: 'last-set', cost: 9, hits: [hit('c', false)] }, { handle: 'bulky', cost: 90, hits: [hit('d', false)] }, { handle: 'old-set', cost: 9, hits: [hit('e', false, false)] }];
   assert.deepEqual(choose(['usual', 'empty', 'deleted'], lists), ['usual', 'new-set', 'last-set']);
+});
+
+test('lists named only after a set are read too', () => {
+  const names = setNames([{ set: 'Reality Fracture', date: '2026-10-02' }, { set: 'Duskmourn: House of Horror', date: '2026-01-02' }, { set: 'Commander', date: '2026-06-17' }, { set: 'Magic: The Gathering Foundations', date: '2026-02-02' }, { set: 'Alpha Edition', date: '1993-08-05' }], '2025-01-01');
+  assert.deepEqual(names, ['reality fracture', 'duskmourn house of horror', 'duskmourn']);
+});
+
+test('French boxes, and boxes long sold out', () => {
+  const list = indexSets(bySet([{ set: 'Reality Fracture', date: '2026-10-02', boxes: [[1, 'Reality Fracture - Play Booster Display', 104, 117.37]], decks: [] }, { set: 'Commander: Bloomburrow', date: '2024-08-02', boxes: [], decks: [[2, 'Bloomburrow Commander Deck Case', 400, 420], [3, 'Bloomburrow Commander Deck - Animated Army', 60, 70]] }]));
+  assert.deepEqual(matchBox(['MTG Reality Fracture - Booster Box (FRANCAIS/FRENCH)', 124.99], list, 1.44), { id: 1, lang: 'French' });
+  const old = stock => matchDeck(['Bloomburrow - Commander Deck Case', 174.99, stock], list, 1.44)?.id ?? null;
+  assert.equal(old(false), 2, 'sold out at the price it had then'); assert.equal(old(true), null, 'for sale at that price, it is something else');
 });

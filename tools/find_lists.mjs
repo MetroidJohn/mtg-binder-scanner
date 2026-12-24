@@ -39,7 +39,13 @@ export function choose(usual, lists) {
   return pick.map(l => l.handle);
 }
 
-async function survey(shop, index, released) {
+// Words for comparing names: "Duskmourn: House of Horror" gives "duskmourn house of horror" and "duskmourn".
+const plain = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// Some shops call a list just by the set: "Reality Fracture". Sets of the last two years and those to come, unless the name is
+// one other games could use too.
+export const setNames = (sets, since) => [...new Set(sets.filter(s => s.date > since && !/^(universes|magic|secret lair|promo)/i.test(s.set)).flatMap(s => [plain(s.set), plain(s.set.split(':')[0])]))].filter(n => n.length > 7 && n !== 'commander');
+
+async function survey(shop, index, released, sets) {
   const lately = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10);
   const found = [], lists = [];
   for (let page = 1; page < 9; page++) {
@@ -47,7 +53,8 @@ async function survey(shop, index, released) {
     found.push(...collections);
     if (collections.length < 200) break;
   }
-  const named = c => `${c.title} ${c.handle}`, may = c => MAGIC.test(named(c)) && !OTHER.test(named(c)) && !NOT_SEALED.test(named(c)) && (c.products_count ?? 1) > 0 && (c.products_count ?? 1) <= 700;
+  const bySet = setNames(sets, new Date(Date.now() - 730 * 864e5).toISOString().slice(0, 10));
+  const named = c => `${c.title} ${c.handle}`, may = c => (MAGIC.test(named(c)) || bySet.some(n => ` ${plain(c.title)} `.includes(` ${n} `))) && !OTHER.test(named(c)) && !NOT_SEALED.test(named(c)) && (c.products_count ?? 1) > 0 && (c.products_count ?? 1) <= 700;
   for (const { handle } of found.filter(c => shop.lists.includes(c.handle) || may(c))) {
     const hits = [];
     let cost = 0;
@@ -73,7 +80,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   let answers = 0;
   await Promise.all(SHOPS.filter(s => s.lists).map(async shop => {
     // A shop that does not answer today keeps yesterday's lists.
-    try { const pick = await survey(shop, index, released); if (pick.length) { out[shop.name] = pick; answers++; } } catch (e) { console.error(`${shop.name}: ${e.message}`); }
+    try { const pick = await survey(shop, index, released, sets); if (pick.length) { out[shop.name] = pick; answers++; } } catch (e) { console.error(`${shop.name}: ${e.message}`); }
   }));
   if (!answers) { console.error('No shop answered.'); process.exit(1); }
   console.log(JSON.stringify(out));

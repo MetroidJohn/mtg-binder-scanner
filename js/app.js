@@ -327,7 +327,7 @@ function games401(c) {
 // and go after a day.
 const FRESH = 72e5;
 let boxes = sane(read('boxes'), v => v.at && v.sets.every(g => g.set && g.date != null && g.boxes && g.decks)), boxKind = 'boxes', loading = null, boxError = '';
-const market = sane(read('market'), v => v.v === 2 && Object.values(v.shops).every(x => x.at && x.items)) || { v: 2, shops: {} }, silent = new Map();
+const market = sane(read('market'), v => v.v === 3 && Object.values(v.shops).every(x => x.at && x.items)) || { v: 3, shops: {} }, silent = new Map();
 let lists = sane(read('lists'), goodLists) || {}; // which lists of each shop to read, refreshed daily; optional
 // Face to Face is asked product by product, only for the set on screen: name -> { at, busy, offer, failed }. Refresh sets `since`.
 const ftf = new Map();
@@ -371,12 +371,14 @@ async function openBoxes(force) {
   if (due.length) readMarket(due);
   drawBoxes();
 }
+// Today's lists, and the usual ones, so that one added in an update counts at once.
+const listsOf = shop => shop.lists && [...new Set([...lists[shop.name] || [], ...shop.lists])];
 async function readMarket(due) {
   begin(); reading = asked = due.length;
   const index = indexSets(boxes.sets), dollar = rate?.cad || 1.4;
   await Promise.all(due.map(async shop => {
     // Saved shop by shop, so that leaving halfway loses nothing: whatever is missing is read next time.
-    try { market.shops[shop.name] = { at: Date.now(), items: matchShop(await readShop(shop, lists[shop.name]), index, dollar) }; silent.delete(shop.name); save('market', market); }
+    try { market.shops[shop.name] = { at: Date.now(), items: matchShop(await readShop(shop, listsOf(shop)), index, dollar) }; silent.delete(shop.name); save('market', market); }
     catch { silent.set(shop.name, Date.now()); }
     reading--; settle();
   }));
@@ -430,7 +432,7 @@ function boxCard(g, [id, name, , usd], face) {
   return el('section', { className: 'box' }, el('h3', { textContent: deck ? deck.text : title.split(' - ').slice(1).join(' - ') || title }),
     ...here.map(o => shopRow(o, o === best)),
     here.length ? null : el('p', { className: 'note', textContent: wait ? 'Checking shops…' : silent.size === SHOPS.length ? 'Could not reach the shops.' : 'None of the shops checked has this in stock.' }),
-    out.length ? el('p', { className: 'note' }, 'Sold out at ', ...out.flatMap((o, i) => [i ? ', ' : '', away(o.url, `${o.shop.name} (${money(o.price)})`)])) : null,
+    ...out.sort((a, b) => a.price - b.price).map(o => el('a', { href: o.url, target: '_blank', rel: 'noopener', className: 'shop gone' }, el('span', {}, o.shop.name), el('span', { className: 'amount' }, el('small', { textContent: 'sold out' }), money(o.price)))),
     face.failed ? el('p', { className: 'note', textContent: 'No answer from Face to Face.' }) : null,
     el('div', { className: 'chips' }, compare ? away(compare, 'Compare 180+ Canadian stores') : null, away(`https://www.tcgplayer.com/product/${id}`, usd == null || !rate ? 'US market price' : `US market price: ${money(cad(usd))} CAD`)),
     el('details', {}, el('summary', { textContent: 'Search other shops' }), ...MORE.map(([where, shops]) => el('div', { className: 'more' }, el('b', { textContent: where }), ...shops.map(([shop, url]) => away(url(q), shop))))));

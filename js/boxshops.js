@@ -19,7 +19,7 @@ export const SHOPS = [
   { name: 'La Pioche', city: 'Québec City', site: 'https://boutiquelapioche.com', lists: ['magic-the-gathering-produits-scelles'], free: 150, fee: 16.99 },
   { name: 'Le Coin du Jeu', city: 'Quebec', site: 'https://www.lecoindujeu.ca', lists: ['booster-boxes-and-bundles', 'commander-decks', 'magic-the-gathering-sealed-canada'], free: 150, fee: 20 },
   { name: 'House of Cards', city: '', site: 'https://houseofcards.ca', lists: ['booster-boxes', 'bundles', 'commander-preconstructed-decks'] },
-  { name: 'La Boîte Mystère', city: 'Laval', site: 'https://laboitemystere.com', lists: ['mtg-booster-box', 'mtg-pre-order', 'magic-single', 'mtg-commander-decks', 'mtg-star-trek', 'the-hobbit-mtg', 'mtg-marvel-super-heroes', 'magic-the-gathering-teenage-mutant-ninja-turtles', 'spiderman-mtg', 'avatar-mtg', 'final-fantasy-mtg'], free: 450 }, // its site does not name provinces; a customer confirmed Ontario
+  { name: 'La Boîte Mystère', city: 'Laval', site: 'https://laboitemystere.com', lists: ['mtg-booster-box', 'mtg-pre-order', 'magic-single', 'mtg-commander-decks', 'mtg-star-trek', 'the-hobbit-mtg', 'mtg-marvel-super-heroes', 'magic-the-gathering-teenage-mutant-ninja-turtles', 'spiderman-mtg', 'avatar-mtg', 'final-fantasy-mtg', 'reality-fracture'], free: 450 }, // its site does not name provinces; a customer confirmed Ontario
 ];
 export const FACE_TO_FACE = { name: 'Face to Face', city: 'Toronto, Montreal', site: 'https://facetofacegames.com', free: 200 };
 
@@ -99,7 +99,7 @@ const KINDS = [['collector', /\bcollect(or|ors)\b/], ['play', /\bplay\b|\bbooste
   ['epilogue', /\bepilogue\b/], ['beyond', /\bbeyond boosters?\b(?! box topper)/], ['theme', /\btheme\b/], ['vip', /\bvip\b/], ['bundle', /\bbundle\b|\bfat pack\b/], ['gift', /\bgift\b/], ['special', /\bholiday\b|\bspecial edition\b/]];
 const kindOf = s => { const t = plain(s); return KINDS.filter(([, r]) => r.test(t)).map(([k]) => k).join('+'); };
 const NOT = /\b(case|cases|caisse|caisses|topper|sample|omega|prerelease|avant premiere|commander decks?|decks? commander|event deck|theme decks?|planeswalker decks?|starter|beginner|scene box|deck box|draft night|set of|ensemble de|lot of|sleeves?|playmat|binder|empty|vide|opened|like new|usagee?)\b/;
-const LANGUAGES = [['French', /\bfr\b|\bfrancais|\bfrench\b/], ['Japanese', /\bjp\b|\bjapon|\bjapanese\b/], ['German', /\ballemand|\bgerman\b/], ['Spanish', /\bespagnol|\bspanish\b/],
+const LANGUAGES = [['French', /\bfr\b|\bfrancai|\bfrench\b/], ['Japanese', /\bjp\b|\bjapon|\bjapanese\b/], ['German', /\ballemand|\bgerman\b/], ['Spanish', /\bespagnol|\bspanish\b/],
   ['Italian', /\bitalien|\bitalian\b/], ['Chinese', /\bchinois|\bchinese\b/], ['Korean', /\bcoreen|\bkorean\b/], ['Russian', /\brusse\b|\brussian\b/], ['Portuguese', /\bportug/]];
 const languageOf = s => LANGUAGES.find(([, r]) => r.test(plain(s)))?.[0] || '';
 
@@ -228,7 +228,7 @@ export function deckTitle(name) {
   return { text: what + edition, order: ['box', 'group', 'deck'].indexOf(d.kind) * 2 + (d.edition ? 1 : 0), ...d };
 }
 const NOT_DECK = /\b(boosters?|sleeves?|deck box|playmat|binder|oversized|near mint|lightly played|theme decks?|event decks?|planeswalker decks?|intro|kit|bundle|scene box|minimal packaging|challenger|brawl decks?|empty|vide|custom|tapis|protege|album|portfolio|wall scroll|omnihive|ug|ultimate guard|gamegenic|ultra pro|dragon shield|opened|like new|usagee?)\b/;
-export function matchDeck([full, price], index, rate, why = () => {}) {
+export function matchDeck([full, price, stock = true], index, rate, why = () => {}) {
   const title = tidy(full), t = plain(title);
   const says = /\bcommander\b|\bdecks?\b/.test(t); // some shops only write "Tarkir: Dragonstorm - Mardu Surge"
   // "Precon" without "Commander" is the 60-card kind.
@@ -257,6 +257,8 @@ export function matchDeck([full, price], index, rate, why = () => {}) {
     // A sealed box holds at least four decks, so "Set of 2" is never one, and "Set of 4" is not TCGplayer's "Set of 2".
     const boxes = s.decks.filter(d => d.kind !== 'deck' && sameEdition(d, s) && (!count || (d.kind === 'group' ? d.count === count : count >= 4))), same = boxes.filter(d => d.kind === several);
     hits = [same, boxes].map(l => l.filter(d => d.usd != null && priceFits(price, d, rate))).find(l => l.length) || [];
+    // Something long sold out keeps an old price. Nobody can buy it, so its name is enough if only one product fits.
+    if (!hits.length && !stock && same.length === 1) hits = same;
   } else {
     if (!best.length) {
       // No deck named: fine when the set only has one. At over twice the price of any one of them, it is the box with all of them.

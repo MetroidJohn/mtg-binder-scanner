@@ -4,7 +4,8 @@
 import { crc, part, zip, unzip } from './zip.js';
 
 const APP = 'mtg-binder-scanner', VERSION = 1, TITLE = 'My Magic backup';
-const safe = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), many = (n, what) => `${n.toLocaleString('en-CA')} ${what}${n === 1 ? '' : 's'}`;
+const safe = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+export const many = (n, what) => `${n.toLocaleString('en-CA')} ${what}${n === 1 ? '' : 's'}`;
 const gridOf = s => s.grid || [3, 3], copies = o => (o.n || 0) + (o.f || 0);
 
 // How much there is, in words: "371 cards from 2 sets and 55 page photos".
@@ -136,4 +137,25 @@ export function restore(here, saved, replace) {
     scans: [...stay.filter((s, i) => s !== here.scans[i]), ...scans.filter(s => !ids.has(s.id) && !(s.startSure && pages.has(page(s))))],
     // The higher count of a card is right more often: a page scanned again only ever counts one. Marking a foil is done by hand.
     owned: saved.owned.filter(o => { const m = mine.get(o.id); return !m || copies(o) > copies(m) || (copies(o) === copies(m) && o.f > m.f); }) };
+}
+
+// ---------- trying it out ----------
+const inOrder = (k, v) => v instanceof Blob ? undefined : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a < b ? -1 : 1)) : v;
+async function sameBytes(a, b) {
+  if (!a || !b || a.size !== b.size) return !a && !b;
+  const [x, y] = (await Promise.all([a.arrayBuffer(), b.arrayBuffer()])).map(v => new Uint8Array(v));
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+  return true;
+}
+// How many cards and pages of `was` are not in `now`, or not exactly the same. Photos are compared byte by byte.
+export async function lacking(now, was) {
+  const cards = new Map(now.owned.map(o => [o.id, o])), pages = new Map(now.scans.map(s => [s.id, s])), lists = new Map(now.sets.map(s => [s.code, s.cards]));
+  let n = 0;
+  for (const s of was.scans) {
+    const o = pages.get(s.id), cardsOf = was.sets.find(l => l.code === s.set)?.cards || [];
+    let same = !!o && JSON.stringify(o, inOrder) === JSON.stringify(s, inOrder) && sameList(lists.get(s.set) || [], cardsOf) && await sameBytes(o.photo, s.photo);
+    for (let i = 0; same && i < s.slots.length; i++) same = await sameBytes(o.slots[i].shot, s.slots[i].shot);
+    if (!same) n++;
+  }
+  return { cards: was.owned.filter(o => { const c = cards.get(o.id); return !c || c.n !== o.n || c.f !== o.f; }).length, pages: n };
 }

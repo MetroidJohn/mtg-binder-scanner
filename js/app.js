@@ -3,7 +3,7 @@ import { listSets, downloadSet, fetchPrices, fetchRate, fetchLowest, fetchBoxes,
 import { lookUp, lookUpBox, lookUpDeck, boxName, searchUrl, slug } from './facetoface.js';
 import { collectionSheet } from './xlsx.js';
 import { collectionPage } from './page.js';
-import { saveBackup, readBackup, restore, summary } from './backup.js';
+import { saveBackup, readBackup, restore, summary, many, lacking } from './backup.js';
 import { shows, quality, merge, doubt } from './pages.js';
 import { relight, poor } from './light.js';
 import { SHOPS, FACE_TO_FACE, delivered, readShop, bySet, indexSets, matchShop, deckTitle } from './boxshops.js';
@@ -669,19 +669,23 @@ async function exportCsv() {
 // ---------- backup ----------
 // `backup` in localStorage says when the last one was made and what it held: { at, cards, pages }.
 const lastBackup = () => sane(read('backup'), v => v.at > 0 && v.cards >= 0);
-const sinceBackup = last => { const n = owned.size - last.cards; return n > 0 ? `${n} new card${n === 1 ? '' : 's'} since ${day(last.at).replace(/, \d+$/, '')}` : ''; };
+const newCards = last => Math.max(0, owned.size - last.cards), shortDay = t => new Date(t).toLocaleDateString('en-CA', { month: 'long', day: 'numeric' });
 function drawBackup() {
   const last = lastBackup(), note = $('backedUp');
   if (!note) return;
-  note.textContent = !owned.size ? 'Save or load your cards' : !last ? 'You have none yet' : sinceBackup(last) || `Made ${day(last.at).replace(/, \d+$/, '')}`;
-  note.classList.toggle('due', !!owned.size && (!last || !!sinceBackup(last)));
+  const n = last ? newCards(last) : 0;
+  note.textContent = testing ? 'You are testing it now' : !owned.size ? 'Save or load your cards' : !last ? 'You have none yet' : n ? `${many(n, 'new card')} since ${shortDay(last.at)}` : `Made ${shortDay(last.at)}`;
+  note.classList.toggle('due', !!testing || (owned.size > 0 && (!last || n > 0)));
+  if (testing) drawTest();
 }
 const allData = async () => { const [sets, shots, mine] = await Promise.all(['sets', 'scans', 'owned'].map(db.all)); return { sets, scans: shots, owned: mine }; };
 function openBackup() {
+  if (testing) return openTest();
   const last = lastBackup(), make = el('button', { className: 'primary', textContent: 'Make a backup', onclick: () => makeBackup(make) });
   show('Backup', null, el('p', { textContent: 'Your cards and page photos are only on this phone. A backup is one file with all of them. Keep it somewhere else, like Google Drive, and you can get everything back on this phone or a new one.' }),
-    owned.size ? el('p', { className: 'note', textContent: last ? `Last backup: ${day(last.at)}. ${sinceBackup(last) ? `${sinceBackup(last).replace(/ since .*/, '')} since then.` : 'No new cards since then.'}` : 'You have no backup yet.' }) : null,
-    el('div', { className: 'row' }, owned.size ? make : null, loadButton(openBackup)));
+    owned.size ? el('p', { className: 'note', textContent: last ? `Last backup: ${day(last.at)}. ${newCards(last) ? many(newCards(last), 'new card') : 'No new cards'} since then.` : 'You have no backup yet.' }) : null,
+    el('div', { className: 'row' }, owned.size ? make : null, loadButton(openBackup)),
+    owned.size ? el('button', { className: 'opt erase', onclick: askErase }, el('span', {}, 'Erase, to test my backup', el('small', { textContent: 'Your real cards are set aside until the test is over.' }))) : null);
 }
 const makeBackup = button => busily(button, async say => {
   const data = await allData(), made = Date.now(), file = new File([await saveBackup({ ...data, open: set?.code, shapes: Object.fromEntries(data.sets.map(s => [s.code, read('grid:' + s.code)]).filter(([, g]) => g)) },
@@ -723,10 +727,11 @@ async function loadBackup(file, back) {
     await db.change({ sets, scans: pages, owned: cards }, replace ? ['scans', 'owned'] : []);
     for (const [code, g] of Object.entries(saved.shapes)) if (replace || !read('grid:' + code)) save('grid:' + code, g);
     owned = new Map((await db.all('owned')).map(o => [o.id, o]));
-    if (!lastBackup() || replace) save('backup', { at: saved.made, cards: saved.owned.length, pages: saved.scans.length });
+    if (!testing && (!lastBackup() || replace)) save('backup', { at: saved.made, cards: saved.owned.length, pages: saved.scans.length });
     const open = await db.get('sets', !set || replace ? saved.open : set.code);
     if (open) await useSet(open);
     if (everything) await showEverything(true); else library = null;
+    if (testing) return testResult();
     dlg.close(); toast(`Done. You now have ${summary({ owned: [...owned.values()], scans: await db.all('scans') })}.`);
   }).catch(e => show(title, back, el('p', { textContent: `${e.message} Nothing was changed.` })));
   if (!here.owned.length && !here.scans.length) return show(title, back, el('p', { textContent: what }), el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Load it', onclick: () => load(false) })));
@@ -738,8 +743,56 @@ async function loadBackup(file, back) {
   choose();
 }
 
+// ---------- trying out a backup ----------
+// The app becomes empty, as on a new phone, and the backup is loaded into it. Nothing is deleted for that: the real cards stay
+// in their own database (see store.js), and the app goes back to it afterwards. Scanning is off meanwhile, because what is
+// scanned into a test would be lost.
+const { testing } = db, ownSetting = k => k === 'set' || k === 'backup' || k.startsWith('grid:');
+function askErase() {
+  const last = lastBackup(), n = last && newCards(last), make = el('button', { className: last ? '' : 'primary', textContent: 'Make a backup', onclick: () => makeBackup(make) });
+  if (!last) return show('Make a backup first', openBackup, el('p', { textContent: 'Then you can erase the app and load the backup, to see if everything comes back.' }), el('div', { className: 'row' }, make));
+  show('Erase, for a test?', openBackup, el('p', { textContent: 'The app will be empty, like on a new phone. Then you load your backup, and the app checks if everything came back.' }),
+    el('p', { textContent: 'Your real cards are not deleted. They are set aside on this phone until the test is over.' }),
+    n ? el('p', { className: 'note', textContent: `Your last backup does not have your ${n === 1 ? 'newest card' : `${n} newest cards`}. Make a new one first if you want ${n === 1 ? 'it' : 'them'} in the test.` }) : null,
+    el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Erase', onclick: () => startTest().catch(() => toast('That did not work. Nothing was changed.')) }), n ? make : null));
+}
+async function startTest() {
+  while (pagesLeft()) await new Promise(ok => setTimeout(ok, 300));
+  await queue.catch(() => {}); await db.clearTest();
+  const kept = Object.fromEntries(Object.keys(localStorage).filter(ownSetting).map(k => [k, localStorage[k]]));
+  localStorage.test = JSON.stringify({ kept }); // first, so that nothing is lost if the app is closed right here
+  for (const k in kept) localStorage.removeItem(k);
+  location.reload();
+}
+function endTest() {
+  for (const k of Object.keys(localStorage).filter(ownSetting)) localStorage.removeItem(k);
+  for (const [k, v] of Object.entries(testing.kept)) localStorage[k] = v;
+  localStorage.removeItem('test');
+  location.reload();
+}
+// Always in view during a test, so that nobody takes it for the real thing.
+function drawTest() {
+  if (!$('test')) $('setBtn').before(el('div', { id: 'test', className: 'test' }, el('span', {}), el('button', { onclick: openTest })));
+  $('test').firstChild.textContent = owned.size ? 'Test: this is what is in your backup.' : 'Test: the app is empty.'; $('test').lastChild.textContent = owned.size ? 'Finish' : 'Go on';
+}
+function openTest() {
+  if (owned.size) return testResult();
+  show('The app is empty now', null, el('p', { textContent: 'This is how it looks on a new phone. Load your backup to see if everything comes back.' }), el('p', { className: 'note', textContent: 'Your real cards are set aside on this phone. If you stop the test, they are back at once.' }),
+    el('div', { className: 'row' }, Object.assign(loadButton(openTest), { className: 'primary' }), el('button', { textContent: 'Stop the test', onclick: endTest })));
+}
+async function testResult() {
+  show('Test my backup', null, el('p', { textContent: 'Comparing everything with your real cards\u2026' }), el('progress'));
+  try {
+    const was = await db.real(), { cards, pages } = await lacking(await allData(), was), all = !cards && !pages;
+    show(all ? 'Your backup works' : 'It works, but it is not up to date', null, el('p', { textContent: all ? `Everything came back exactly as it was: ${summary(was)}. Every card and photo was compared with your real ones.`
+      : `The backup loads, but these are not in it, or have changed since: ${[cards && many(cards, 'card'), pages && many(pages, 'page')].filter(Boolean).join(' and ')}. Make a new backup after the test.` }),
+    el('p', { textContent: 'Close this to look around in your backup. Or finish the test to go on with your real cards.' }), el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Finish the test', onclick: endTest })));
+  } catch (e) { show('Test my backup', null, el('p', { textContent: `The cards could not be compared. ${e.message}` }), el('div', { className: 'row' }, el('button', { className: 'primary', textContent: 'Finish the test', onclick: endTest }))); }
+}
+
 // ---------- sets ----------
 async function chooseSet() {
+  if (testing && !owned.size) return openTest();
   const have = await db.all('sets'), box = el('div', { className: 'sets' }), search = el('input', { type: 'search', placeholder: 'Set name or code', ariaLabel: 'Search sets' });
   let sets = have.map(s => ({ code: s.code, name: s.name, count: s.cards.length, date: '' }));
   const draw = () => {
@@ -765,8 +818,9 @@ async function useSet(full) {
   worker.postMessage({ code: full.code, entries: full.entries });
   const shape = read('grid:' + full.code)?.join(); useLayout(LAYOUTS.find(g => g.join() === shape) || LAYOUTS[0]);
   scans = (await db.all('scans')).filter(s => s.set === full.code).sort((a, b) => b.id - a.id);
-  $('setBtn').textContent = full.name; $('pick').disabled = false;
-  if (!stream) { $('camText').textContent = 'Fit the whole page in the frame. Hold the phone flat above the page, and tilt slightly if you see glare.'; $('camStart').hidden = false; }
+  $('setBtn').textContent = full.name; $('pick').disabled = !!testing;
+  if (testing) $('camText').textContent = 'Scanning is off during the test.';
+  else if (!stream) { $('camText').textContent = 'Fit the whole page in the frame. Hold the phone flat above the page, and tilt slightly if you see glare.'; $('camStart').hidden = false; }
   drawScans(); drawCards(); refreshPrices(); pointBoxes(full.name);
 }
 
@@ -816,6 +870,7 @@ $('filter').onclick = e => { if (!e.target.dataset.f) return; filter = e.target.
 
 (async () => {
   owned = new Map((await db.all('owned')).map(o => [o.id, o]));
+  if (testing) drawTest();
   navigator.storage?.persist?.();
   const last = localStorage.set && await db.get('sets', localStorage.set);
   last ? await useSet(last) : chooseSet();

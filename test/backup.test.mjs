@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { crc, part, zip, unzip } from '../js/zip.js';
-import { saveBackup, readBackup, restore, summary } from '../js/backup.js';
+import { saveBackup, readBackup, restore, summary, lacking } from '../js/backup.js';
 
 const card = (id, num = id.slice(1)) => ({ id, num, name: `Card ${id}`, rarity: 'common', lang: 'en', finishes: ['nonfoil', 'foil'], img: `https://cards.example/${id}.jpg?1` });
 const print = n => Uint8Array.from({ length: 12 }, (_, i) => (n * 31 + i * 7) & 255);
@@ -95,6 +95,17 @@ test('card lists that have grown since: pages still name the right cards', () =>
   assert.deepEqual([r.sets.length, r.scans.length], [1, 2]); assert.deepEqual(names(r.scans, long), was);
   // A card that is in neither list any more has to be looked at again
   const other = list('aaa', 'First', ['a2', 'a3', 'a4', 'a9']), odd = restore({ ...empty, sets: [other] }, saved, false).scans[0].slots; assert.deepEqual([odd[0].status, odd[0].card, odd[2].status, other.cards[odd[2].card].id], ['check', null, 'sure', 'a3']);
+});
+
+test('comparing a loaded backup with the real cards', async () => {
+  const back = async () => { const { sets, scans, owned } = await readBackup(await save(DATA())); return { sets, scans, owned }; }, none = { cards: 0, pages: 0 }, was = DATA();
+  assert.deepEqual(await lacking(await back(), was), none); assert.deepEqual(await lacking(await back(), empty), none); assert.deepEqual(await lacking(empty, was), { cards: 3, pages: 3 });
+  was.scans[0].slots[0].seen = undefined; assert.deepEqual(await lacking(await back(), was), none, 'not set, or set to nothing, is the same');
+  const change = async (what, cards, pages) => { const now = await back(); what(now); assert.deepEqual(await lacking(now, was), { cards, pages }, String(what)); };
+  await change(n => { n.owned[0].n = 1; }, 1, 0); await change(n => { n.owned.pop(); }, 1, 0); await change(n => { n.owned[1].f = 1; }, 1, 0); await change(n => { n.owned.push({ id: 'a4', set: 'aaa', n: 1, f: 0 }); }, 0, 0);
+  await change(n => { n.scans.shift(); }, 0, 1); await change(n => { n.scans[1].slots[0].status = 'empty'; }, 0, 1); await change(n => { delete n.scans[0].slots[2].shot; }, 0, 1); await change(n => { n.scans[0].slots[2].shot = jpeg(6); }, 0, 1); await change(n => { n.scans[2].photo = null; }, 0, 1);
+  const other = await back(), b = await bytes(other.scans[1].photo); b[200] ^= 1; other.scans[1].photo = new Blob([b], { type: 'image/jpeg' }); assert.deepEqual(await lacking(other, was), { cards: 0, pages: 1 }, 'one byte of one photo');
+  await change(n => { n.sets[0].cards.unshift(card('a0')); }, 0, 2);
 });
 
 test('hundreds of random collections: nothing gets lost, mixed up or counted twice', async () => {

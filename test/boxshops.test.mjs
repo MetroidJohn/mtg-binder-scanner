@@ -174,3 +174,10 @@ test('pre-orders are marked, and lose to something on the shelf', () => {
   assert.equal(fromShopify([{ title: 'Précommande MTG - Star Trek', handle: 'x', tags: ['pre-order'], variants: [{ title: 'Default Title', price: '1', available: true }] }], 's')[0][4], 'pre-order');
   assert.equal(fromShopify([{ title: 'MTG - Star Trek', handle: 'x', tags: ['pre-order'], variants: [{ title: 'Default Title', price: '1', available: true }] }], 's')[0][4], '', 'tags are often out of date');
 });
+
+test('the old set called "Commander" does not claim every deck', () => {
+  const list = indexSets(bySet([{ set: 'Commander', date: '2011-06-17', boxes: [], decks: [[1, 'Commander Deck - Heavenly Inferno', 100, 110]] },
+    { set: 'Commander: Nauctis: The Sunken Realm', date: '2027-02-05', boxes: [], decks: [[2, 'Nauctis: The Sunken Realm Commander Deck Case', 160, 169]] }]));
+  assert.equal(matchDeck(['MTG Nauctis Commander Decks (Set of 4)', 209.99], list, 1.44)?.id, 2);
+  assert.equal(matchDeck(['MTG Commander Heavenly Inferno Deck', 169.99], list, 1.44)?.id, 1);
+});

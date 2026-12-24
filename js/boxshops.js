@@ -213,7 +213,9 @@ export function matchDeck([full, price], index, rate, why = () => {}) {
   const says = /\bcommander\b|\bdecks?\b/.test(t); // some shops only write "Tarkir: Dragonstorm - Mardu Surge"
   // "Precon" without "Commander" is the 60-card kind.
   if (NOT_DECK.test(t) || (/\bprecons?\b/.test(t) && !/\bcommander\b/.test(t))) return why('not a Commander deck'), null;
-  const has = words(title), found = w => has.some(h => near(h, w)), lang = languageOf(title), hasDecks = s => s.decks.length;
+  const has = words(title), found = w => has.some(h => near(h, w)), lang = languageOf(title);
+  // The 2011 set called just "Commander" is named by nearly every title, so it cannot be told from one.
+  const hasDecks = s => s.decks.length && s.all.some(w => w !== 'commander' && w !== 'deck');
   const edition = /\bcollect(or|ors)\b/.test(t) ? 'collector' : /\bpremium\b/.test(t) ? 'premium' : /\bgame edition\b/.test(t) ? 'game' : '';
   // Some sets call the dearer version "Premium", and shops still say "Collector's".
   const sameEdition = (d, s) => d.edition === edition || (edition === 'collector' && d.edition === 'premium' && !s.decks.some(x => x.edition === 'collector'));

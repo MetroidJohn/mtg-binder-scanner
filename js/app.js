@@ -149,7 +149,8 @@ async function review(s) {
     const c = set.cards[x.card ?? x.expected], missing = x.status === 'empty' || x.status === 'behind';
     const label = x.status === 'check' ? 'Tap to check' : x.status === 'behind' ? `Missing. ${num(x.behind)} shows through` : missing ? 'Missing' : `${owned.get(c.id)?.f ? 'Foil' : 'Have'}${price(c) == null ? '' : `, ${money(price(c))}`}`;
     return el('button', { className: `tile ${missing ? 'missing' : x.status}`, onclick: () => fix(s, i) },
-      x.status === 'check' ? crop(i) : pic(c), el('b', { textContent: x.status === 'check' ? `Pocket ${i + 1}` : c ? `#${c.num} ${c.name}` : 'Empty pocket' }), el('em', { textContent: label }));
+      x.status === 'check' ? crop(i) : pic(c), el('b', { textContent: x.status === 'check' ? `Pocket ${i + 1}` : c ? `#${c.num} ${c.name}` : 'Empty pocket' }), el('em', { textContent: label }),
+      missing && c ? el('span', { className: 'price', textContent: price(c) == null ? 'Buy' : `Buy, ${money(price(c))}` }) : null);
   });
   const from = el('input', { value: s.start == null ? '' : set.cards[s.start]?.num ?? '', ariaLabel: 'Number of the first card on this page', size: 4 });
   const redo = async () => {
@@ -180,6 +181,14 @@ async function fix(s, i) {
   suggest();
   const search = el('input', { type: 'search', placeholder: 'Other: name or number' });
   search.oninput = () => { const q = search.value.trim(); q ? list.replaceChildren(...match(q).slice(0, 12).map(option)) : suggest(); };
+  const need = x.status === 'empty' || x.status === 'behind' ? set.cards[x.expected] : null;
+  if (need) {
+    const have = total(need), why = x.status === 'behind' ? `Pocket ${i + 1} is empty. ${num(x.behind)} from a later page shows through.` : `Pocket ${i + 1} is empty.`;
+    return show(`Missing: #${need.num} ${need.name}`, () => review(s),
+      el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(need)), el('div', {}, el('p', { className: 'note', textContent: why }), have ? el('p', { textContent: `You already have ${have} of this card.` }) : null, el('button', { textContent: 'I have it now', onclick: () => choose(x.expected) }))),
+      tcgplayer(need), store(need),
+      el('details', {}, el('summary', { textContent: 'Not empty? Choose the card in this pocket' }), el('div', { className: 'pair' }, crop(i), el('div', {}, list)), el('div', { className: 'row' }, search)));
+  }
   show(`Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), x.status === 'sure' ? counts(set.cards[x.card]) : null)),
     ...(x.status === 'sure' ? [tcgplayer(set.cards[x.card]), store(set.cards[x.card])] : []),
     el('p', { className: 'note', textContent: 'Which card is in this pocket?' }), list, el('div', { className: 'row' }, search));
@@ -207,6 +216,7 @@ function markCheapest(root, foil) {
   const min = Math.min(...all.map(cents));
   all.forEach(e => e.classList.toggle('best', all.length > 1 && cents(e) === min));
 }
+const buyLine = (c, shop) => el('span', { className: 'buy', textContent: `${total(c) ? 'View' : 'Buy'} at ${shop}` });
 function tcgplayer(c) {
   const [n, f, id] = usdOf(c);
   const both = v => `${rate ? `${money(cad(v))} ` : ''}(US$${v.toFixed(2)})`, low = lowest?.usd[id] || library?.low[id] || [];
@@ -214,8 +224,8 @@ function tcgplayer(c) {
     ...(cheapest == null ? [] : [buyable(el('span', { className: 'in', textContent: `Lowest ${both(cheapest)}` }), foil, cad(cheapest))]), ...(market == null ? [] : [el('span', { textContent: `Market ${both(market)}` })])];
   const lines = [...line('Regular', false, n, low[0]), ...line('Foil', true, f, low[1])];
   return section(el('h3', { textContent: 'TCGplayer' }),
-    link(id ? `https://www.tcgplayer.com/product/${id}` : `https://www.tcgplayer.com/search/magic/product?q=${encodeURIComponent(c.name)}`, ...(lines.length ? lines : [el('span', { textContent: 'No price' })])),
-    low.some(v => v != null) ? el('p', { className: 'note', textContent: 'Lowest is roughly the cheapest listing, whatever its condition, before shipping. Updated daily.' }) : null);
+    link(id ? `https://www.tcgplayer.com/product/${id}` : `https://www.tcgplayer.com/search/magic/product?q=${encodeURIComponent(c.name)}`, ...(lines.length ? lines : [el('span', { textContent: 'No price' })]), buyLine(c, 'TCGplayer')),
+    low.some(v => v != null) ? el('p', { className: 'note', textContent: 'Lowest is roughly the cheapest listing, whatever its condition, before shipping. Updated daily. Not every seller ships to Canada.' }) : null);
 }
 function store(c) {
   const box = el('section', { className: 'store' }, el('h3', { textContent: 'Face to Face Games' }));
@@ -225,7 +235,7 @@ function store(c) {
     const name = foil ? 'Foil' : 'Regular', row = el('div', {}, el('p', { className: 'note', textContent: `${name}: checking the store…` }));
     box.append(row);
     lookUp(c, homeOf(c).name, foil).then(p => row.replaceChildren(p
-      ? link(p.url, el('b', { textContent: name }), ...p.offers.map(o => buyable(el('span', { className: o.stock ? 'in' : 'out', textContent: `${CONDITIONS[o.condition] || o.condition} ${money(o.price)}, ${o.stock ? 'in stock' : 'sold out'}` }), foil, o.stock ? o.price : null)))
+      ? link(p.url, el('b', { textContent: name }), ...p.offers.map(o => buyable(el('span', { className: o.stock ? 'in' : 'out', textContent: `${CONDITIONS[o.condition] || o.condition} ${money(o.price)}, ${o.stock ? 'in stock' : 'sold out'}` }), foil, o.stock ? o.price : null)), p.offers.some(o => o.stock) ? buyLine(c, 'Face to Face') : el('span', { className: 'buy', textContent: 'View at Face to Face' }))
       : el('p', { className: 'note', textContent: `${name}: no exact match found. Try the search below.` })),
     () => row.replaceChildren(el('p', { className: 'note', textContent: `${name}: could not reach the store.` })))
       .then(() => markCheapest(box.parentElement, foil));

@@ -8,6 +8,9 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 const toast = t => { const e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('show'), 3500); };
 
 let set = null, owned = new Map(), scans = [], filter = 'all', waiting = 0;
+// Every set you own cards from, loaded only for "All my sets": { sets: [{ code, name, cards }], home: card id -> set, usd, low, places }.
+let everything = false, library = null;
+const homeOf = c => library?.home.get(c.id) || set;
 const worker = new Worker('js/worker.js', { type: 'module' }), jobs = new Map();
 worker.onmessage = ({ data }) => { const j = jobs.get(data.id); jobs.delete(data.id); data.error ? j.no(new Error(data.error)) : j.ok(data.result); };
 worker.onerror = () => { for (const j of jobs.values()) j.no(new Error('Recognition stopped. Reload the app.')); jobs.clear(); };
@@ -16,7 +19,7 @@ worker.onerror = () => { for (const j of jobs.values()) j.no(new Error('Recognit
 const total = c => { const o = owned.get(c.id); return o ? o.n + o.f : 0; };
 const foilOnly = c => c.finishes.length > 0 && !c.finishes.includes('nonfoil');
 async function setCount(card, n, f) {
-  const o = { id: card.id, set: set.code, n: Math.max(0, n), f: Math.max(0, f) };
+  const o = { id: card.id, set: homeOf(card).code, n: Math.max(0, n), f: Math.max(0, f) };
   if (o.n + o.f) { owned.set(card.id, o); await db.put('owned', o); } else { owned.delete(card.id); await db.del('owned', card.id); }
 }
 // A scan adds a card only if it was not owned yet, so scanning a page twice never double counts.
@@ -37,7 +40,8 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 let rate = read('rate'), prices = null, lowest = null;
 const cad = v => v == null || !rate ? null : v * rate.cad;
 const money = v => v == null ? 'No price' : v.toLocaleString('en-CA', { style: 'currency', currency: 'CAD' });
-const each = (c, foil) => cad(prices?.usd[c.id]?.[foil ? 1 : 0]);
+const usdOf = c => prices?.usd[c.id] || library?.usd[c.id] || [];
+const each = (c, foil) => cad(usdOf(c)[foil ? 1 : 0]);
 // The version you own if you own one, otherwise the cheapest way to get the card.
 function price(c) {
   const o = owned.get(c.id);
@@ -194,8 +198,8 @@ function markCheapest(root, foil) {
   all.forEach(e => e.classList.toggle('best', all.length > 1 && cents(e) === min));
 }
 function tcgplayer(c) {
-  const [n, f, id] = prices?.usd[c.id] || [];
-  const both = v => `${rate ? `${money(cad(v))} ` : ''}(US$${v.toFixed(2)})`, low = lowest?.usd[id] || [];
+  const [n, f, id] = usdOf(c);
+  const both = v => `${rate ? `${money(cad(v))} ` : ''}(US$${v.toFixed(2)})`, low = lowest?.usd[id] || library?.low[id] || [];
   const line = (name, foil, market, cheapest) => market == null && cheapest == null ? [] : [el('b', { textContent: name }),
     ...(cheapest == null ? [] : [buyable(el('span', { className: 'in', textContent: `Lowest ${both(cheapest)}` }), foil, cad(cheapest))]), ...(market == null ? [] : [el('span', { textContent: `Market ${both(market)}` })])];
   const lines = [...line('Regular', false, n, low[0]), ...line('Foil', true, f, low[1])];
@@ -210,13 +214,13 @@ function store(c) {
   for (const foil of finishes) {
     const name = foil ? 'Foil' : 'Regular', row = el('div', {}, el('p', { className: 'note', textContent: `${name}: checking the store…` }));
     box.append(row);
-    lookUp(c, set.name, foil).then(p => row.replaceChildren(p
+    lookUp(c, homeOf(c).name, foil).then(p => row.replaceChildren(p
       ? link(p.url, el('b', { textContent: name }), ...p.offers.map(o => buyable(el('span', { className: o.stock ? 'in' : 'out', textContent: `${CONDITIONS[o.condition] || o.condition} ${money(o.price)}, ${o.stock ? 'in stock' : 'sold out'}` }), foil, o.stock ? o.price : null)))
       : el('p', { className: 'note', textContent: `${name}: no exact match found. Try the search below.` })),
     () => row.replaceChildren(el('p', { className: 'note', textContent: `${name}: could not reach the store.` })))
       .then(() => markCheapest(box.parentElement, foil));
   }
-  box.append(link(searchUrl(c, set.name), 'Search the store for this card'));
+  box.append(link(searchUrl(c, homeOf(c).name), 'Search the store for this card'));
   return box;
 }
 
@@ -227,17 +231,82 @@ function match(q) {
   set.cards.forEach((c, p) => { if (c.num.toLowerCase() === q) exact.push(p); else if (c.name.toLowerCase().includes(q)) rest.push(p); });
   return [...exact, ...rest];
 }
+
+// Where each scanned card sits: card id -> "Page 3, pocket 9".
+function placesIn(list, cards) {
+  const m = new Map();
+  for (const s of [...list].sort((a, b) => a.id - b.id)) s.slots.forEach((x, i) => {
+    if (x.status !== 'sure' || x.card == null || !cards[x.card]) return;
+    const page = s.start == null ? '' : s.start % 9 ? `Page starting at #${cards[s.start].num}, ` : `Page ${s.start / 9 + 1}, `;
+    m.set(cards[x.card].id, `${page}${page ? 'pocket' : 'Pocket'} ${i + 1}`);
+  });
+  return m;
+}
+async function loadLibrary() {
+  const [sets, shots] = await Promise.all([db.all('sets'), db.all('scans')]), lib = { sets: [], home: new Map(), usd: {}, low: {}, places: new Map() };
+  for (const { code, name, cards } of sets.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (!cards.some(total)) continue;
+    const home = { code, name, cards };
+    lib.sets.push(home);
+    for (const c of cards) lib.home.set(c.id, home);
+    Object.assign(lib.usd, read('prices:' + code)?.usd); Object.assign(lib.low, read('lowest:' + code)?.usd);
+    for (const [id, at] of placesIn(shots.filter(s => s.set === code), cards)) lib.places.set(id, at);
+  }
+  library = lib;
+}
+// Prices of the sets that are not open. One set at a time, to go easy on Scryfall.
+async function refreshOthers(force) {
+  for (const { code } of library?.sets || []) {
+    const p = read('prices:' + code);
+    if (code === set.code || (!force && p && Date.now() - p.at < DAY)) continue;
+    try {
+      const usd = await fetchPrices(code); save('prices:' + code, { at: Date.now(), usd });
+      save('lowest:' + code, { at: Date.now(), usd: await fetchLowest(Object.values(usd).map(v => v[2]).filter(Boolean)) });
+    } catch { /* keep the prices we had */ }
+  }
+  if (everything) { await loadLibrary(); drawCards(); }
+}
+async function showEverything(on) {
+  if (on) await loadLibrary();
+  everything = on;
+  for (const b of $('scope').children) b.classList.toggle('on', (b.dataset.s === 'all') === on);
+  $('filter').hidden = on; drawCards();
+  if (on) refreshOthers();
+}
+
+const owns = o => [o.n && `${o.n}`, o.f && `${o.f} foil`].filter(Boolean).join(', ');
+function tile(c, place) {
+  const o = owned.get(c.id), from = homeOf(c);
+  const open = () => show(`#${c.num} ${c.name}`, null, everything || place ? el('p', { className: 'note', textContent: [everything && from.name, place].filter(Boolean).join('. ') }) : null,
+    el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%' , className: 'tile' }, pic(c)), counts(c)), tcgplayer(c), store(c));
+  return el('button', { className: `tile ${o ? 'have' : 'missing'}`, onclick: open }, pic(c), el('b', { textContent: `#${c.num} ${c.name}` }),
+    everything ? el('em', { textContent: from.name }) : null, place ? el('em', { textContent: place }) : null,
+    el('em', { textContent: o ? `Have ${owns(o)}` : 'Missing' }), el('span', { className: 'price', textContent: money(price(c)) }));
+}
+const LIMIT = 300;
+function drawEverything() {
+  const mine = library.sets.flatMap(s => s.cards.filter(total)), q = $('find').value.trim().toLowerCase().replace(/^#/, '');
+  const copies = mine.reduce((t, c) => { const o = owned.get(c.id); return t + o.n + o.f; }, 0), n = library.sets.length;
+  $('sum').textContent = `${mine.length} different cards from ${n} set${n === 1 ? '' : 's'}, ${copies} in total`;
+  $('worth').textContent = rate ? `Worth about ${money(mine.reduce((t, c) => t + worth(c), 0))} CAD` : 'Prices not loaded yet';
+  $('asOf').textContent = rate ? `TCGplayer prices, at $1 US = $${rate.cad.toFixed(2)} Canadian` : '';
+  const exact = c => c.num.toLowerCase() === q, found = !q ? mine : [...mine.filter(exact), ...mine.filter(c => !exact(c) && c.name.toLowerCase().includes(q))];
+  $('list').replaceChildren(...found.slice(0, LIMIT).map(c => tile(c, library.places.get(c.id))));
+  $('listNote').textContent = !mine.length ? 'No cards yet. Scan a page first.' : !found.length ? 'None of your cards match.' : found.length > LIMIT ? `Showing the first ${LIMIT} of ${found.length}. Type a name to narrow it down.` : '';
+}
 function drawCards() {
+  $('listNote').textContent = '';
+  if (everything) return drawEverything();
   if (!set) { $('sum').textContent = 'Choose a set to see its cards.'; $('list').replaceChildren(); return; }
-  const have = set.cards.filter(total).length, q = $('find').value.trim();
+  const have = set.cards.filter(total).length, q = $('find').value.trim(), places = placesIn(scans, set.cards);
   $('sum').textContent = `${have} of ${set.cards.length} cards, ${set.cards.length - have} missing`;
   $('worth').textContent = !prices || !rate ? 'Prices not loaded yet' : `Yours are worth about ${money(set.cards.reduce((t, c) => t + worth(c), 0))} CAD`;
   $('asOf').textContent = !prices || !rate ? '' : `TCGplayer prices from ${new Date(prices.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}, at $1 US = $${rate.cad.toFixed(2)} Canadian`;
   $('list').replaceChildren(...(q ? match(q) : set.cards.keys().toArray?.() ?? [...set.cards.keys()]).filter(p => filter === 'all' || (filter === 'have') === !!total(set.cards[p])).map(p => {
-    const c = set.cards[p], o = owned.get(c.id);
-    return el('button', { className: `tile ${o ? 'have' : 'missing'}`, onclick: () => show(`#${c.num} ${c.name}`, null, el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%' , className: 'tile' }, pic(c)), counts(c)), tcgplayer(c), store(c)) },
-      pic(c), el('b', { textContent: `#${c.num} ${c.name}` }), el('em', { textContent: o ? [o.n && `${o.n}`, o.f && `${o.f} foil`].filter(Boolean).join(', ') : 'Missing' }), el('span', { className: 'price', textContent: money(price(c)) }));
+    const c = set.cards[p];
+    return tile(c, total(c) ? places.get(c.id) : null);
   }));
+  if (!$('list').children.length) $('listNote').textContent = 'No cards match.';
 }
 async function exportCsv() {
   const sets = new Map((await db.all('sets')).map(s => [s.code, s])), rows = [['Name', 'Set code', 'Set name', 'Collector number', 'Foil', 'Quantity', 'Scryfall ID', 'Price each (CAD)']];
@@ -268,7 +337,7 @@ async function pickSet(s) {
     show(s.name, null, el('p', { textContent: 'Getting this set ready. This happens once, then it is stored on your phone.' }), bar);
     try { const { prices: usd, ...rest } = await downloadSet(s, v => { bar.value = v; }); full = rest; save('prices:' + s.code, { at: Date.now(), usd }); await db.put('sets', full); } catch (e) { toast(e.message); return chooseSet(); }
   }
-  dlg.close(); await useSet(full);
+  dlg.close(); await useSet(full); if (everything) showEverything(false);
 }
 async function useSet(full) {
   set = full; localStorage.set = full.code; prices = read('prices:' + full.code); lowest = read('lowest:' + full.code);
@@ -299,10 +368,11 @@ $('file').onchange = async () => {
   for (const f of [...$('file').files]) { try { const b = await createImageBitmap(f); scan(shrink(b, b.width, b.height)); } catch { toast(`Could not open ${f.name}.`); } }
   $('file').value = '';
 };
-$('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; $('reprice').onclick = () => set && refreshPrices(true); $('find').oninput = drawCards;
+$('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; $('reprice').onclick = async () => { if (!set) return; await refreshPrices(true); if (everything) refreshOthers(true); };
+$('scope').onclick = e => { if (e.target.dataset.s) showEverything(e.target.dataset.s === 'all'); }; $('find').oninput = drawCards;
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(o => o.classList.toggle('on', o === b));
-  $('scan').hidden = b.dataset.tab !== 'scan'; $('cards').hidden = b.dataset.tab !== 'cards'; drawCards();
+  $('scan').hidden = b.dataset.tab !== 'scan'; $('cards').hidden = b.dataset.tab !== 'cards'; everything ? showEverything(true) : drawCards();
 });
 $('filter').onclick = e => { if (!e.target.dataset.f) return; filter = e.target.dataset.f; for (const b of $('filter').children) b.classList.toggle('on', b === e.target); drawCards(); };
 

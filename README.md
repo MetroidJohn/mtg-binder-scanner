@@ -7,7 +7,7 @@ Catalogue a Magic: The Gathering binder with your phone, nine cards at a time. P
 1. Choose the set. Its card list and picture fingerprints are downloaded from Scryfall once, then kept on the phone.
 2. Fit all nine pockets in the frame and tap the round button. You can turn the page while it reads the last one. "From photos" takes existing pictures, several at once.
 3. Green pockets are saved. Orange ones need a tap to confirm. Tap any pocket to change it, add copies or mark a foil.
-4. The Cards tab lists what you have and what is missing, and exports a CSV.
+4. The Cards tab lists what you have and what is missing, and exports a CSV. Switch it to "All my sets" to search everything you own; each result shows its set, page and pocket.
 
 The binder must be in Scryfall's order for that set, with a gap for each missing card.
 

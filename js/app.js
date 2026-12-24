@@ -546,7 +546,7 @@ async function exportExcel() {
     const file = `My Magic collection ${new Date().toLocaleDateString('en-CA')}.xlsx`;
     download(collectionSheet(sets, `My whole collection, ${day(Date.now())}`, `${worthNote} Change a number under \u201cI own\u201d and the totals follow.`), file);
     show('Spreadsheet saved', null, el('p', { textContent: `Look for \u201c${file}\u201d in your Downloads. It opens in Google Sheets, so you do not need Excel.` }),
-      el('h3', { textContent: 'On your phone' }), el('p', { textContent: 'Tap the file in your Downloads. If you are asked, choose Sheets.' }),
+      el('h3', { textContent: 'On your phone' }), el('p', { textContent: 'You need the free Google Sheets app, so install it first if you do not have it. Then tap the file in your Downloads. If you are asked, choose Sheets.' }),
       el('h3', { textContent: 'On a computer' }), el('ol', {}, el('li', { textContent: 'On your phone, open the Google Drive app, tap New (+), then Upload, and pick the file.' }), el('li', { textContent: 'On the computer, go to drive.google.com and double-click the file. It opens in your browser.' })),
       link('https://drive.google.com/drive/my-drive', 'Open Google Drive'));
   } catch { toast('The spreadsheet could not be made. Try again.'); } finally { button.disabled = false; button.replaceChildren(...label); }

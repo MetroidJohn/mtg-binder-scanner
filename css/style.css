@@ -45,7 +45,7 @@ dialog::backdrop { background:#000a; }
 .opts { display:grid; gap:6px; } .opt { display:flex; gap:10px; align-items:center; text-align:left; padding:6px; width:100%; } .opt img { width:38px; border-radius:3px; } .opt small { color:var(--dim); display:block; }
 .step { display:flex; align-items:center; gap:14px; justify-content:space-between; padding:8px 0; } .step output { min-width:24px; text-align:center; font-weight:600; } .step div { display:flex; align-items:center; gap:8px; }
 .sum { display:flex; justify-content:space-between; align-items:center; gap:12px; } .filter { margin:8px 0; } .filter button { flex:1; }
-.exports { display:grid; gap:6px; flex:none; } .exports button { padding:6px 14px; } #csv { color:var(--dim); font-size:14px; min-height:36px; }
+.exports { display:grid; gap:6px; flex:none; } .exports button { padding:6px 14px; } .exports small { display:block; font-size:12px; color:var(--dim); } #csv { color:var(--dim); font-size:14px; min-height:36px; }
 .sum b { display:block; } .rate { color:var(--dim); font-size:14px; } .rate button { white-space:nowrap; }
 .price { font-weight:600; font-size:14px; margin-top:auto; }
 .store { margin-top:14px; border-top:1px solid var(--line); padding-top:12px; display:grid; gap:8px; } .store h3 { margin:0; font-size:16px; } .store .note { margin:0; }

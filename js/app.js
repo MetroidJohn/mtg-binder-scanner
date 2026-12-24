@@ -527,11 +527,13 @@ function download(blob, name) {
   const a = el('a', { href: URL.createObjectURL(blob), download: name });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-// Everything you own as an Excel file, with prices no more than a day old where they can be had.
+// Everything you own as a spreadsheet, with prices no more than a day old where they can be had. The .xlsx format is also what
+// Google Sheets opens: it has no file format of its own.
 async function exportExcel() {
   await loadLibrary();
   if (!library.sets.length) return toast('Nothing to export yet. Scan a page first.');
   const button = $('xlsx'), day = t => new Date(t).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' });
+  const label = [...button.childNodes];
   button.disabled = true; button.textContent = 'Preparing\u2026';
   try {
     if (set) await Promise.race([Promise.all([refreshPrices(), refreshOthers()]), new Promise(ok => setTimeout(ok, 3e4))]);
@@ -541,9 +543,13 @@ async function exportExcel() {
       return [[o.n, false], [o.f, true]].filter(([count]) => count).map(([count, foil]) => ({ num: c.num, name: front(c) + (foil ? ' (foil)' : ''), count, each: each(c, foil) }));
     }) })), dates = library.sets.map(s => readPrices('prices:' + s.code)?.at).filter(Boolean);
     const worthNote = rate && dates.length ? `Worth is TCGplayer\u2019s market price on ${day(Math.min(...dates))}, in Canadian dollars at $1 US = $${rate.cad.toFixed(4)}. It is a guide, not an offer to buy.` : 'Prices could not be loaded, so this file has none.';
-    download(collectionSheet(sets, `My whole collection, ${day(Date.now())}`, `${worthNote} Change a number under \u201cI own\u201d and the totals follow.`), `My Magic collection ${new Date().toLocaleDateString('en-CA')}.xlsx`);
-    toast('Saving your Excel file to Downloads.');
-  } catch { toast('The Excel file could not be made. Try again.'); } finally { button.disabled = false; button.textContent = 'Excel file'; }
+    const file = `My Magic collection ${new Date().toLocaleDateString('en-CA')}.xlsx`;
+    download(collectionSheet(sets, `My whole collection, ${day(Date.now())}`, `${worthNote} Change a number under \u201cI own\u201d and the totals follow.`), file);
+    show('Spreadsheet saved', null, el('p', { textContent: `Look for \u201c${file}\u201d in your Downloads. It opens in Google Sheets, so you do not need Excel.` }),
+      el('h3', { textContent: 'On your phone' }), el('p', { textContent: 'Tap the file in your Downloads. If you are asked, choose Sheets.' }),
+      el('h3', { textContent: 'On a computer' }), el('ol', {}, el('li', { textContent: 'On your phone, open the Google Drive app, tap New (+), then Upload, and pick the file.' }), el('li', { textContent: 'On the computer, go to drive.google.com and double-click the file. It opens in your browser.' })),
+      link('https://drive.google.com/drive/my-drive', 'Open Google Drive'));
+  } catch { toast('The spreadsheet could not be made. Try again.'); } finally { button.disabled = false; button.replaceChildren(...label); }
 }
 async function exportCsv() {
   const sets = new Map((await db.all('sets')).map(s => [s.code, s])), rows = [['Name', 'Set code', 'Set name', 'Collector number', 'Foil', 'Quantity', 'Scryfall ID', 'Price each (CAD)']];

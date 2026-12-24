@@ -8,7 +8,7 @@ Catalogue a Magic: The Gathering binder with your phone, a whole page at a time.
 2. Choose your page shape, fit every pocket in the frame and tap the round button. You can turn the page while it reads the last one. "From photos" takes existing pictures, several at once.
 3. Green pockets are saved. Orange ones need a tap to confirm. Tap any pocket to change it, add copies or mark a foil.
 4. Tap a missing pocket to see the card that belongs there and open it at TCGplayer or Face to Face Games. The app never buys anything itself.
-5. The Cards tab lists what you have and what is missing. "Excel file" saves everything you own as a spreadsheet: the value of the whole collection at the top, then the cards of each set with how many you own and what they are worth. "CSV" is for importing into other sites. Switch it to "All my sets" to search everything you own; each result shows its set, page and pocket.
+5. The Cards tab lists what you have and what is missing. "Spreadsheet" saves everything you own as a file for Google Sheets or Excel: the value of the whole collection at the top, then the cards of each set with how many you own and what they are worth. "CSV" is for importing into other sites. Switch it to "All my sets" to search everything you own; each result shows its set, page and pocket.
 6. Tap a card you own in the Cards tab to see your own copy, cut out of the photo of its page, next to the official picture. This works for as long as the page stays in the Scan tab's list.
 
 The binder must be in Scryfall's order for that set, with a gap for each missing card.
@@ -23,7 +23,7 @@ Finds the cheapest sealed booster box, bundle or Commander deck of a set, delive
 - Linked only, because their terms forbid automated reading or their pages do not permit it: 401 Games, Hobbiesville, Board Game Bliss, Untouchables, Deck Out Gaming, Game Knight, J&J Cards, Chimera Gaming, Danireon, GT Games, Always Games, The Mythic Store and Carta Magica.
 - mtgcompare.app is linked for a wider comparison.
 
-Prices appear together once every shop has answered, or after six seconds, and only then is one called the cheapest.
+Prices appear together once every shop has answered, or after six seconds. One is called the cheapest only when all of them have.
 
 Shops, delivery costs and the title matching are in `js/boxshops.js`. Run `node --test test/boxshops.test.mjs` after changing it.
 
@@ -37,7 +37,7 @@ Tapping a card also looks up its current price and stock at Face to Face Games (
 
 ## Good to know
 
-- Everything is stored in this browser on this phone, about half a megabyte per page. Clearing its site data deletes it, so save an Excel or CSV file now and then.
+- Everything is stored in this browser on this phone, about half a megabyte per page. Clearing its site data deletes it, so save a spreadsheet now and then.
 - Foils cannot be told apart reliably from a photo, so cards are saved as regular unless they only exist in foil.
 - Empty pockets are see-through. A card from a later page showing through is recognised as such, and the pocket counts as missing.
 - Scanning a page twice never adds copies, and never removes cards you already have.

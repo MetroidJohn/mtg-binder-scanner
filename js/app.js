@@ -129,6 +129,7 @@ function show(name, back, ...body) {
   dlg.scrollTop = 0;
 }
 dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
+const front = c => c.name.split(' // ')[0];
 const pic = c => c?.img ? el('img', { src: c.img, alt: '', loading: 'lazy' }) : el('div', { className: 'noimg' });
 
 async function crops(s) {
@@ -177,7 +178,19 @@ async function fix(s, i) {
   };
   const option = p => { const c = set.cards[p]; return el('button', { className: 'opt', onclick: () => choose(p) }, pic(c), el('span', {}, c.name, el('small', { textContent: `#${c.num}${p === x.expected ? ', belongs in this pocket' : ''}` }))); };
   const list = el('div', { className: 'opts' });
-  const suggest = () => list.replaceChildren(...[...new Set([x.expected, ...x.candidates.map(c => c.card)])].filter(p => p != null && set.cards[p]).slice(0, 4).map(option));
+  // Every version of the card that belongs here (or of the best guess), as pictures, then the other guesses.
+  const version = p => {
+    const c = set.cards[p], about = [p === x.expected && 'Belongs here', foilOnly(c) && 'Foil only'].filter(Boolean).join('. ');
+    return el('button', { className: `tile${p === x.card ? ' sure' : ''}`, ariaLabel: `${c.name} #${c.num}`, onclick: () => choose(p) }, pic(c), el('b', { textContent: `#${c.num}` }),
+      about ? el('em', { textContent: about }) : null, price(c) == null ? null : el('span', { className: 'price', textContent: money(price(c)) }));
+  };
+  const suggest = () => {
+    const guesses = x.candidates.map(c => c.card).filter(p => set.cards[p]), main = set.cards[x.expected] ? x.expected : x.card ?? guesses[0];
+    const same = main == null ? [] : [...set.cards.keys()].filter(p => front(set.cards[p]) === front(set.cards[main])).sort((a, b) => (b === main) - (a === main) || a - b);
+    const others = guesses.filter(p => !same.includes(p)).slice(0, 4);
+    list.replaceChildren(...(same.length ? [el('h3', { textContent: same.length > 1 ? `${front(set.cards[main])}: ${same.length} versions` : front(set.cards[main]) }), el('div', { className: 'pockets', style: '--cols:3' }, ...same.map(version))] : []),
+      ...(others.length ? [el('h3', { textContent: 'Other guesses' }), ...others.map(option)] : []));
+  };
   suggest();
   const search = el('input', { type: 'search', placeholder: 'Other: name or number' });
   search.oninput = () => { const q = search.value.trim(); q ? list.replaceChildren(...match(q).slice(0, 12).map(option)) : suggest(); };
@@ -187,7 +200,7 @@ async function fix(s, i) {
     return show(`Missing: #${need.num} ${need.name}`, () => review(s),
       el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(need)), el('div', {}, el('p', { className: 'note', textContent: why }), have ? el('p', { textContent: `You already have ${have} of this card.` }) : null, el('button', { textContent: 'I have it now', onclick: () => choose(x.expected) }))),
       tcgplayer(need), store(need), games401(need),
-      el('details', {}, el('summary', { textContent: 'Not empty? Choose the card in this pocket' }), el('div', { className: 'pair' }, crop(i), el('div', {}, list)), el('div', { className: 'row' }, search)));
+      el('details', {}, el('summary', { textContent: 'Not empty? Choose the card in this pocket' }), el('div', { className: 'pair' }, crop(i)), list, el('div', { className: 'row' }, search)));
   }
   show(`Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), x.status === 'sure' ? counts(set.cards[x.card]) : null)),
     ...(x.status === 'sure' ? [tcgplayer(set.cards[x.card]), store(set.cards[x.card]), games401(set.cards[x.card])] : []),
@@ -249,7 +262,7 @@ function store(c) {
 // card, which comes first in the set; other versions and basic lands get a search instead.
 const BASIC = /^(Snow-Covered )?(Plains|Island|Swamp|Mountain|Forest|Wastes)$/;
 function games401(c) {
-  const site = 'https://store.401games.ca', home = homeOf(c), front = o => o.name.split(' // ')[0];
+  const site = 'https://store.401games.ca', home = homeOf(c);
   const main = !BASIC.test(c.name) && home.cards.find(o => front(o) === front(c)).id === c.id;
   const page = foil => link(`${site}/products/${slug(c.name)}${foil ? '-foil' : ''}-${home.code}`, el('b', { textContent: foil ? 'Foil' : 'Regular' }), buyLine(c, '401 Games'));
   return section(el('h3', { textContent: '401 Games' }),

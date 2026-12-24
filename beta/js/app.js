@@ -74,19 +74,7 @@ async function elsewhere(c, slot) {
 async function adopt(card) { const s = addCard(await setOf(card.set), card); if (s) await put('sets', s); }
 // On pages without a set, `each` pocket is a copy of its own, so a second one counts too. `one` on the pocket says that it did.
 async function record(slot, pos, each = false) {
-  if (slot.added != null && slot.added !== pos) {
-    const c = cardAt(slot.added), o = c && owned.get(c.id);
-    if (o) {
-      // As many copies stay as the other pockets stand for. A number that these do not explain is one you set yourself.
-      const rest = await elsewhere(c, slot), ones = rest.filter(h => h.slot.one).length, held = Math.max(ones + (rest.some(h => !h.slot.one && h.slot.added != null) ? 1 : 0), rest.length ? 1 : 0), have = o.n + o.f;
-      const left = slot.one ? Math.max(have - 1, held) : have === held + 1 ? held : have;
-      if (left < have) await (o.n ? setCount(c, o.n - 1, o.f) : setCount(c, 0, o.f - 1));
-      // If the copy stays because of a pocket that found the card counted already, that pocket stands for it from now on.
-      const heir = left && rest.every(h => h.slot.added == null) && rest.find(h => !h.page.known);
-      if (heir) { heir.slot.added = heir.slot.card; await put('scans', heir.page); }
-    }
-    slot.added = null; delete slot.one;
-  }
+  if (slot.added != null && slot.added !== pos) await takeBack(slot);
   if (typeof pos === 'string') await adopt(cardAt(pos));
   if (pos != null && slot.added !== pos && (each || !total(cardAt(pos)))) {
     const c = cardAt(pos), o = owned.get(c.id) || { n: 0, f: 0 };
@@ -94,6 +82,19 @@ async function record(slot, pos, each = false) {
     slot.added = pos; if (each) slot.one = true;
   }
   slot.card = pos;
+}
+async function takeBack(slot) {
+    const c = cardAt(slot.added), o = c && owned.get(c.id);
+    if (o) {
+      // As many copies stay as the other pockets stand for. A number that these do not explain is one you set yourself.
+      const rest = await elsewhere(c, slot), ones = rest.filter(h => h.slot.one).length, held = Math.max(ones + (rest.some(h => !h.slot.one && h.slot.added != null) ? 1 : 0), rest.length ? 1 : 0), have = o.n + o.f;
+      const left = slot.one ? Math.max(have - 1, held) : have === held + 1 ? held : have;
+      if (left < have) await (o.n ? setCount(c, o.n - 1, o.f) : setCount(c, 0, o.f - 1));
+      // If the copy stays because of a pocket that found the card counted already, that pocket stands for it from now on.
+      const heir = left && rest.every(h => h.slot.added == null) && (rest.find(h => !h.page.known) || rest[0]);
+      if (heir) { heir.slot.added = heir.slot.card; await put('scans', heir.page); }
+    }
+    slot.added = null; delete slot.one;
 }
 
 // ---------- prices ----------
@@ -211,9 +212,12 @@ async function file(r, photo, grid, home) {
   if (mixed(s)) return fileMixed(s);
   const before = s.start == null || !s.startSure ? null : scans.find(o => o.start === s.start && gridOf(o).join() === grid.join());
   if (before) await bringOver(before, s);
+  const lists = new Map([[home, set.cards]]), twins = others.filter(o => mixed(o) && !o.known && samePage(o, byId(s, lists)));
   await together(async () => {
-    for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p); }
+    // Scanned without its set before: from now on its cards are counted here.
+    for (const o of twins) { for (const x of o.slots) if (x.added != null) await takeBack(x); o.known = true; await put('scans', o); }
     if (before) { await del('scans', before.id); scans = scans.filter(o => o !== before); }
+    for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p); }
     scans.unshift(s); await put('scans', s);
   });
   drawScans(); buzz(s);
@@ -221,16 +225,31 @@ async function file(r, photo, grid, home) {
   return s.slots;
 }
 const buzz = s => navigator.vibrate?.(s.slots.some(x => x.status === 'check') ? [60, 60, 60] : 40);
+// A page with all its cards named by their ids, with candidates.
+const byId = (o, lists) => { const id = p => typeof p === 'number' ? lists.get(o.set)?.[p]?.id : p; return { ...o, cards: [...o.cards || [], ...lists.get(o.set) || []], slots: o.slots.map(x => ({ ...x, card: id(x.card), candidates: x.candidates?.map(c => ({ ...c, card: id(c.card) })) })) }; };
+// The same card in the same pocket as before, but taken for that of another set this time: it stays what it was.
+function samePrints(before, s) {
+  const names = new Map([...before.cards || [], ...s.cards || []].map(c => [c.id, front(c)])), name = id => names.get(id);
+  s.slots.forEach((x, i) => {
+    const was = before.slots[i].card, now = x.card ?? x.candidates?.[0]?.card;
+    if (typeof was !== 'string' || typeof now !== 'string' || was === now || !name(was) || name(was) !== name(now)) return;
+    if (x.card === now) x.card = was;
+    x.candidates = [{ ...x.candidates?.[0], card: was, score: x.candidates?.find(c => c.card === now)?.score ?? x.score }, ...(x.candidates || []).filter(c => c.card !== was && c.card !== now)];
+  });
+  const ids = new Set((s.cards || []).map(c => c.id));
+  s.cards = [...s.cards || [], ...(before.cards || []).filter(c => !ids.has(c.id) && s.slots.some(x => x.card === c.id))];
+}
 async function fileMixed(s) {
   // The same page again is not counted again, also if it was scanned with its own set open. A single card is: it may be another copy.
-  const lists = new Map((await db.all('sets')).map(l => [l.code, l.cards])), byId = o => ({ ...o, cards: [...o.cards || [], ...lists.get(o.set) || []], slots: o.slots.map(x => ({ ...x, card: typeof x.card === 'number' ? lists.get(o.set)?.[x.card]?.id : x.card })) });
-  const here = set === anySet ? scans : others, one = pockets(s) === 1, before = one ? null : here.find(o => mixed(o) && samePage(o, s));
-  s.known = before ? before.known : !one && [...scans, ...others].some(o => !mixed(o) && samePage(byId(o), s));
+  const lists = new Map((await db.all('sets')).map(l => [l.code, l.cards]));
+  const here = set === anySet ? scans : others, one = pockets(s) === 1, before = one ? null : here.find(o => mixed(o) && samePage(o, s)), own = one ? null : [...scans, ...others].filter(o => !mixed(o)).map(o => byId(o, lists)).find(o => samePage(o, s));
+  s.known = before ? before.known : !!own;
   if (before) await bringOver(before, s);
+  else if (own) samePrints(own, s);
   s.no = before?.no || Math.max(0, ...here.filter(mixed).map(o => o.no || 0)) + 1;
   await together(async () => {
-    for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p, !s.known); }
     if (before) { await del('scans', before.id); here.splice(here.indexOf(before), 1); }
+    for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p, !s.known); }
     here.unshift(s); await put('scans', s);
   });
   const [first] = s.slots, card = first.status === 'sure' && cardAt(first.card);
@@ -242,6 +261,7 @@ async function fileMixed(s) {
 }
 // Scanned again: the new page replaces the old one, but not what was known, nor any photo that was better.
 async function bringOver(before, s) {
+  if (mixed(s)) samePrints(before, s);
   const better = merge(before.slots, s.slots);
   if (before.cards) { const ids = new Set((s.cards || []).map(c => c.id)); s.cards = [...s.cards || [], ...before.cards.filter(c => !ids.has(c.id))]; }
   if (!better.length) return;
@@ -326,8 +346,9 @@ async function review(s) {
         const had = new Set(owned.keys());
         // Same place in the set: what you decided stays. Another place: the cards this page added are taken back first.
         if (at === s.start) for (const i of merge(s.slots, r.slots)) { const { shot, shotScore, seen } = s.slots[i]; Object.assign(r.slots[i], { shot, shotScore, seen }); }
-        for (let i = 0; i < r.slots.length; i++) { const next = r.slots[i], p = next.status === 'sure' ? next.card : null; next.added = s.slots[i].added; next.card = next.status === 'check' ? next.card : null; if (next.status !== 'check') await record(next, p); }
+        const was = s.slots;
         Object.assign(s, { slots: r.slots, start: at, startSure: true, map: r.map });
+        for (let i = 0; i < r.slots.length; i++) { const next = r.slots[i], p = next.status === 'sure' ? next.card : null; next.added = was[i].added; next.card = next.status === 'check' ? next.card : null; if (next.status !== 'check') await record(next, p); }
         await put('scans', s); drawScans(); review(s);
         const gone = [...had].filter(id => !owned.has(id)).length, came = [...owned.keys()].filter(id => !had.has(id)).length;
         toast(gone || came ? `Read again: ${came} added to your cards, ${gone} taken out.` : 'Read again. Your cards are unchanged.');
@@ -381,7 +402,20 @@ async function fix(s, i) {
   };
   suggest();
   const search = el('input', { type: 'search', placeholder: 'Other: name or number' });
-  search.oninput = () => { const q = search.value.trim(); q ? list.replaceChildren(...match(q).slice(0, 12).map(option)) : suggest(); };
+  // A card of another set, once the library is there
+  const guest = c => el('button', { className: 'opt', onclick: () => change(s, async () => {
+    guests.set(c.id, c); if (!s.cards?.some(o => o.id === c.id)) s.cards = [...s.cards || [], c];
+    delete x.shot; await record(x, c.id); Object.assign(x, { status: 'sure', byHand: true, seen: true, behind: null });
+    priceGuests([c]).then(drawScans);
+  }) }, pic(c), el('span', {}, front(c), el('small', { textContent: `${c.sn} #${c.num}` })));
+  let typed = 0;
+  search.oninput = async () => {
+    const q = search.value.trim(), n = ++typed, own = match(q).slice(0, 12);
+    if (!q) return suggest();
+    list.replaceChildren(...own.map(option));
+    const more = ready && q.length > 2 ? (await ask({ find: q }).catch(() => [])).filter(c => c.set !== set.code).slice(0, 12) : [];
+    if (n === typed && more.length) list.append(el('h3', { textContent: 'From other sets' }), ...more.map(guest));
+  };
   const need = x.status === 'empty' || x.status === 'behind' ? set.cards[x.expected] : null;
   if (need) {
     const have = total(need), why = x.status === 'behind' ? `Pocket ${i + 1} is empty. ${num(x.behind)} from a later page shows through.` : `Pocket ${i + 1} is empty.`;
@@ -767,7 +801,7 @@ async function inventory() {
   const sets = library.sets.map(s => ({ name: s.name, cards: s.cards.flatMap(c => {
     const o = owned.get(c.id) || { n: 0, f: 0 };
     return [[o.n, false], [o.f, true]].filter(([count]) => count).map(([count, foil]) => ({ id: c.id, num: c.num, name: front(c), foil, count, each: each(c, foil), official: c.img }));
-  }) })), dates = library.sets.map(s => readPrices('prices:' + s.code)?.at).filter(Boolean);
+  }) })), dates = library.sets.map(s => readPrices('prices:' + s.code)?.at).filter(at => at > DAY);
   return { sets, worth: rate && dates.length ? `Worth is TCGplayer\u2019s market price on ${day(Math.min(...dates))}, in Canadian dollars at $1 US = $${rate.cad.toFixed(4)}. It is a guide, not an offer to buy.` : 'Prices could not be loaded, so none are shown.' };
 }
 // A slow job behind a button, which says how far it is.
@@ -1001,13 +1035,15 @@ async function pickSet(s) {
     const mine = full;
     const bar = el('progress', { max: 1, value: 0 });
     show(s.name, null, el('p', { textContent: 'Getting this set ready. This happens once, then it is stored on your phone.' }), bar);
-    try { const { prices: usd, ...rest } = await downloadSet(s, v => { bar.value = v; }); full = rest; for (const c of mine?.cards || []) full = addCard(full, { ...c, set: s.code }) || full; save('prices:' + s.code, { at: Date.now(), usd }); await db.put('sets', full); } catch (e) { toast(e.message); return chooseSet(); }
+    try { const { prices: usd, ...rest } = await downloadSet(s, v => { bar.value = v; }); save('prices:' + s.code, { at: Date.now(), usd }); await inTurn(async () => { full = rest; for (const c of (await db.get('sets', s.code))?.cards || []) full = addCard(full, { ...c, set: s.code }) || full; await db.put('sets', full); }); } catch (e) { toast(e.message); return chooseSet(); }
   }
   dlg.close(); await inTurn(() => useSet(full)); if (everything) showEverything(false);
 }
 // Gets the card library onto the phone, once, and has the worker open it, which takes a moment: whoever needs it waits for `ready`.
-// Returns whether it is on the phone.
-async function openLibrary() {
+// Returns whether it is on the phone. Several photos may ask for it at the same time, but you are asked only once.
+let opening = null;
+const openLibrary = () => opening ||= bringLibrary().finally(() => { opening = null; });
+async function bringLibrary() {
   if (!await haveLibrary() && !await getLibrary('To recognize cards from any set, the app needs to know every Magic card. It gets a small fingerprint of each one, once. After that it also works without internet.')) return false;
   if (!ready) unpackLibrary();
   renewLibrary();

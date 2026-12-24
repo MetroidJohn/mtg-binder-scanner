@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as R from '../js/recognize.js';
-import { moved, brighten } from '../js/anypage.js';
+import { moved, brighten, turned, unturned } from '../js/anypage.js';
 
 const near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what}: ${a} is not ${b}`);
 const corners = (H, s, { dx, dy, k }) => { const [x, y] = R.slotCentre(s); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => R.apply(H, x + dx + a * k * R.CARD_W / 2, y + dy + b * k * R.CARD_H / 2)); };
@@ -37,4 +37,19 @@ test('an evenly lit photo stays nearly the same', () => {
   const { data: out } = brighten({ data, width: w, height: h });
   let off = 0; for (let i = 0; i < out.length; i++) off = Math.max(off, Math.abs(out[i] - data[i]));
   assert.ok(off < 45, `changed by up to ${off}`);
+});
+
+test('a photo on its side', () => {
+  R.setGrid([3, 3]);
+  const w = 70, h = 90, data = new Uint8ClampedArray(w * h * 4).map((_, i) => (i * 2654435761) >>> 24), img = { data, width: w, height: h }, at = (p, x, y) => [...p.data.slice((y * p.width + x) * 4, (y * p.width + x) * 4 + 4)].join();
+  for (const q of [1, 2, 3]) {
+    const t = turned(img, q), H = R.cornersToMap([[4, 6], [t.width - 5, 3], [t.width - 8, t.height - 9], [7, t.height - 4]]), back = unturned(H, q, img);
+    assert.deepEqual([t.width, t.height], q % 2 ? [h, w] : [w, h]);
+    for (const [x, y] of [[20, 30], [150, 40], [100, 250], [60, 140]]) {
+      const [a, b] = R.apply(H, x, y), [c, d] = R.apply(back, x, y);
+      assert.equal(at(t, Math.floor(a), Math.floor(b)), at(img, Math.floor(c), Math.floor(d)), `${q} quarters: the same spot of the photo`);
+    }
+    // The way back is as many quarters as are missing to a full turn
+    assert.deepEqual(turned(t, 4 - q).data, data);
+  }
 });

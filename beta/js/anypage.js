@@ -49,23 +49,51 @@ export function findSingle({ data: d, width: w, height: h }, kinds) {
 // img: { data: RGBA, width, height }. kinds: as readKinds of pockets.js gives them. grid: [pockets across, down]. lib: the open library.
 // Returns { map, slots }: a map from page mm to photo pixels, and an entry per pocket as searchPage of search.js gives them.
 export function readPage(img, kinds, grid, lib) {
-  const found = grid[0] * grid[1] === 1 ? findSingle(img, kinds) : findPockets(img, kinds, grid), sure = l => l.filter(x => x.status === 'sure').length;
-  let page = { map: found.map, slots: searchPage(img, found.map, grid, lib, undefined, found.pockets) };
-  // Hardly any card known: the page may lie the other way that findPockets thought possible.
-  if (found.other && sure(page.slots) <= page.slots.length / 3) {
-    const other = { map: found.other.map, slots: searchPage(img, found.other.map, grid, lib) };
-    if (sure(other.slots) > sure(page.slots)) page = other;
+  const single = grid[0] * grid[1] === 1, find = img => single ? findSingle(img, kinds) : findPockets(img, kinds, grid), page = firstLook(img, find(img), grid, lib), enough = single ? 1 : 2;
+  // Hardly any card known: perhaps the photo is on its side, or upside down.
+  if (sure(page.slots) < enough) for (const quarters of [3, 1, 2]) {
+    const other = turned(img, quarters), found = find(other);
+    if (found.score < .5) continue; // no cards to be seen that way either
+    const { map, starts, slots } = firstLook(other, found, grid, lib);
+    if (sure(slots) >= enough) return closerLook(img, { map: unturned(map, quarters, img), starts, slots }, grid, lib);
   }
+  return closerLook(img, page, grid, lib);
+}
+const sure = l => l.filter(x => x.status === 'sure').length;
+
+// A photo turned clockwise by a number of quarters, and a map onto it as a map onto the photo as it was.
+export function turned({ data, width: w, height: h }, quarters) {
+  const from = new Uint32Array(data.buffer, data.byteOffset, w * h), to = new Uint32Array(w * h), [W, H] = quarters % 2 ? [h, w] : [w, h];
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i++) to[quarters === 1 ? x * W + W - 1 - y : quarters === 2 ? w * h - 1 - i : (H - 1 - x) * W + y] = from[i];
+  return { data: new Uint8ClampedArray(to.buffer), width: W, height: H };
+}
+export function unturned(m, quarters, { width: w, height: h }) {
+  const [x, y, z] = [m.slice(0, 3), m.slice(3, 6), m.slice(6)], flip = (a, size) => a.map((v, i) => size * z[i] - v);
+  return [...quarters === 1 ? [...y, ...flip(x, h)] : quarters === 2 ? [...flip(x, w), ...flip(y, h)] : [...flip(y, w), ...x], ...z];
+}
+
+function firstLook(img, found, grid, lib) {
+  const page = { map: found.map, starts: found.pockets, slots: searchPage(img, found.map, grid, lib, undefined, found.pockets) };
+  // The page may lie the other way that findPockets thought possible.
+  if (found.other && sure(page.slots) <= page.slots.length / 3) {
+    const other = { map: found.other.map, starts: [], slots: searchPage(img, found.other.map, grid, lib) };
+    if (sure(other.slots) > sure(page.slots)) return other;
+  }
+  return page;
+}
+
+function closerLook(img, { map, starts, slots }, grid, lib) {
+  const page = { map, slots };
   // The pockets that are still open get another look: with the page laid along the straight edges of its cards, then in brighter light,
   // and last among the cards of the set that the page seems to be from.
-  const starts = page.map === found.map ? found.pockets : [], again = (img, map, starts) => {
+  const again = (img, map, starts) => {
     const open = page.slots.flatMap((x, s) => x.status === 'sure' ? [] : [s]);
     if (open.length) searchPage(img, map, grid, lib, open, starts).forEach((x, s) => { if (x && (x.status === 'sure' || x.score > page.slots[s].score + .05)) page.slots[s] = { ...x, pose: moved(s, x.pose, map, page.map) }; });
     return sure(page.slots) < page.slots.length;
   };
   if (sure(page.slots) < page.slots.length) {
     const edges = refineByEdges(img, page.map, grid, starts);
-    if (!edges.sure || again(img, edges.map)) { const light = brighten(img); if (again(light, page.map, starts) && (!edges.sure || again(light, edges.map))) bySet(page, [img, light], lib); }
+    if (!edges.sure || again(img, edges.map)) if (sure(page.slots) || page.slots.length === 1) { const light = brighten(img); if (again(light, page.map, starts) && (!edges.sure || again(light, edges.map))) bySet(page, [img, light], lib); }
   }
   // Where nothing at all of the best guess is to be seen, there is no card. Even on a card in deep shadow there is something.
   for (const x of page.slots) if (x.status === 'check' && x.contrast < .05) Object.assign(x, { status: 'empty', look: null });

@@ -93,8 +93,9 @@ test('card lists that have grown since: pages still name the right cards', () =>
   // The backup's list is the longer one: then the phone's own pages are corrected
   const newer = { ...saved, sets: [long], scans: [], owned: [] }, r = restore({ ...empty, sets: [old], scans: first }, newer, false);
   assert.deepEqual([r.sets.length, r.scans.length], [1, 2]); assert.deepEqual(names(r.scans, long), was);
-  // A card that is in neither list any more has to be looked at again
-  const other = list('aaa', 'First', ['a2', 'a3', 'a4', 'a9']), odd = restore({ ...empty, sets: [other] }, saved, false).scans[0].slots; assert.deepEqual([odd[0].status, odd[0].card, odd[2].status, other.cards[odd[2].card].id], ['check', null, 'sure', 'a3']);
+  // Each list has cards that the other lacks: then all of them stay, and pages still name the right ones
+  const other = list('aaa', 'First', ['a2', 'a3', 'a4', 'a9']), both = restore({ ...empty, sets: [other] }, saved, false), all = both.sets.find(s => s.code === 'aaa');
+  assert.deepEqual(names(both.scans.filter(s => s.set === 'aaa'), all), was); assert.deepEqual([...all.cards.map(c => c.id)].sort(), [...new Set([...old.cards, ...other.cards].map(c => c.id))].sort());
 });
 
 test('comparing a loaded backup with the real cards', async () => {

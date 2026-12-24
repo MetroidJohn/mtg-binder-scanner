@@ -27,8 +27,8 @@ export function samples(name, rate) {
 }
 
 // ---------- playing them ----------
-// What the button goes through. The clip is a joke that can take the place of the ping, and of no other sound. It is only there while
-// the file is, so to be rid of it, delete the file. It is about as loud as the ping when played at CLIP_GAIN.
+// What the button goes through. The clip is a joke that can take the place of the ping, but not of the other sounds. Without its file
+// there is no such choice, so to be rid of it, delete the file. At CLIP_GAIN it is about as loud as the ping.
 const CLIP = 'sounds/own.wav', CLIP_GAIN = .85, SPEAKER = '<path d="M4 9v6h4l5 4V5L8 9z"/>';
 const CHOICES = {
   own: { name: 'joke ping', next: 'ping', icon: '<circle cx="12" cy="12" r="9"/><path d="M9 8.5v1M15 8.5v1M7 13h10a5 5 0 0 1-10 0z"/>' },
@@ -38,13 +38,14 @@ const CHOICES = {
 let choice = 'ping', audio = null, idle = 0, last = null, clip = null, loading = null;
 const made = {};
 
-// Phones allow sound only from a tap on, so this has to run in one. It ends when there is sound: maybe never, or with an error.
+// Phones allow no sound before the first tap, so this also runs in every tap that leads to one. It ends once there can be sound, which
+// may be never, or it fails.
 async function wake() {
   if (!audio) {
-    if (navigator.audioSession) navigator.audioSession.type = 'ambient'; // iPhone: play along with your music instead of stopping it
+    if (navigator.audioSession) navigator.audioSession.type = 'ambient'; // iPhone: along with your music, instead of stopping it
     audio = new AudioContext();
   }
-  clearTimeout(idle); idle = setTimeout(rest, 6e4); // ready to play costs battery
+  clearTimeout(idle); idle = setTimeout(rest, 6e4); // an open sound output costs battery
   await audio.resume();
 }
 const tryWake = () => { wake().catch(() => {}); };
@@ -56,7 +57,7 @@ async function play(name) {
   const asked = Date.now();
   try {
     await wake();
-    if (Date.now() - asked > 1000) return; // the phone did not allow it until now, and by now it would only confuse
+    if (Date.now() - asked > 1000) return; // only allowed now, and too late to mean anything
     const own = name === 'good' && choice === 'own' && clip, node = audio.createBufferSource(), loud = audio.createGain();
     if (!own && !made[name]) { const s = samples(name, audio.sampleRate); made[name] = audio.createBuffer(1, s.length, audio.sampleRate); made[name].getChannelData(0).set(s); }
     if (name !== 'shot') { hush(); last = loud; } // a clip that is still playing makes way
@@ -64,7 +65,7 @@ async function play(name) {
     node.connect(loud).connect(audio.destination); node.start(0, 0, 2);
   } catch { /* no sound on this phone, or not now */ }
 }
-// Fetched once, when it may be needed. Until it is here there is the normal ping, and for good if it is not one that can be played.
+// The clip is fetched once, when it may be needed. Until it is here, or if it cannot be played, there is the normal ping.
 const load = () => loading ||= (async () => {
   try {
     const r = await fetch(CLIP, { signal: AbortSignal.timeout(5000) });
@@ -81,9 +82,10 @@ export function start(toast, settings) {
   if (CHOICES[kept]) choice = kept;
   $('cam').append(b); draw();
   b.onclick = async () => {
-    let { next } = CHOICES[choice];
+    const was = choice;
+    let { next } = CHOICES[was];
     if (next === 'off') load(); else tryWake(); // before anything else, while the tap counts
-    if (next === 'own') { await load(); if (!clip) next = 'ping'; }
+    if (next === 'own') { await load(); if (choice !== was) return; if (!clip) next = 'ping'; } // more taps while it loads are one
     choice = next; draw(); toast(b.ariaLabel);
     if (next === 'off') hush(); else play('good');
     try { settings.set('sound', next); } catch { /* storage full: until the app is closed */ }
@@ -96,9 +98,12 @@ export function start(toast, settings) {
 let dim = 0, turn = Promise.resolve();
 // The grid has one <i> for each pocket, in the order of the page. Its shape may have been changed since the photo.
 function light(pockets = []) {
-  const grid = [...$('guide').children], fits = grid.length === pockets.length;
-  clearTimeout(dim); grid.forEach((cell, i) => { cell.className = fits ? pockets[i].status : ''; });
-  if (fits) dim = setTimeout(light, 1500);
+  const grid = [...$('guide').children];
+  clearTimeout(dim); for (const cell of grid) cell.className = '';
+  if (grid.length !== pockets.length) return;
+  void $('guide').offsetWidth; // if the last light is still on, this one starts anew
+  grid.forEach((cell, i) => { cell.className = pockets[i].status; });
+  dim = setTimeout(light, 1500);
 }
 export function kind(pockets) {
   const has = status => pockets?.some(x => x.status === status);

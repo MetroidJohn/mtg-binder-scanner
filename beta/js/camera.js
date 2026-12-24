@@ -48,7 +48,12 @@ function draw() {
   const [cols, rows] = side ? [shape[1], shape[0]] : shape, box = $('cam').style;
   page = side ? [cols * POCKET_H, rows * POCKET_W] : [cols * POCKET_W, rows * POCKET_H]; // as it is seen on the screen
   box.setProperty('--ratio', page[0] / page[1]); box.setProperty('--cols', cols);
-  $('guide').replaceChildren(...Array.from({ length: cols * rows }, () => document.createElement('i')));
+  // One <i> per pocket in the page's own order, also for a page on its side: signal.js lights them up in that order.
+  $('guide').replaceChildren(...Array.from({ length: cols * rows }, (_, i) => {
+    const e = document.createElement('i'), col = i % shape[0], row = Math.floor(i / shape[0]);
+    if (side) e.style.gridArea = side > 0 ? `${col + 1}/${shape[1] - row}` : `${shape[0] - col}/${row + 1}`;
+    return e;
+  }));
   document.body.classList.toggle('wide', wide()); document.body.classList.toggle('aside', !!side);
   fit();
 }

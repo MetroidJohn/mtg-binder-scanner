@@ -129,7 +129,8 @@ function better(mine, theirs) {
   if (mine.part && theirs.part) return withAll(mine, theirs);
   if (mine.part) return withAll(theirs, mine);
   if (theirs.part) return withAll(mine, theirs);
-  return covers(theirs.cards, mine.cards) && !covers(mine.cards, theirs.cards) ? theirs : mine;
+  if (covers(mine.cards, theirs.cards)) return mine;
+  return theirs.entries.length > mine.entries.length ? withAll(theirs, mine) : withAll(mine, theirs);
 }
 
 // What has to be stored so that the phone has what is in the backup. Both are { sets, scans, owned }; so is the result.
@@ -150,10 +151,13 @@ export function restore(here, saved, replace) {
   const come = more.map(s => s.set === ANY && stay.some(o => o.set === ANY && o.no === s.no) ? { ...s, no: ++last } : s);
   // The higher count of a card is right more often: a page scanned again only ever counts one. Marking a foil is done by hand.
   const owned = new Map(saved.owned.filter(o => { const m = mine.get(o.id); return !m || copies(o) > copies(m) || (copies(o) === copies(m) && o.f > m.f); }).map(o => [o.id, o]));
-  // But on pages without a set every pocket is a copy of its own, here and there.
-  const pockets = new Map();
-  for (const s of [...stay, ...come]) if (s.set === ANY) for (const x of s.slots) if (x.one && x.added) pockets.set(x.added, (pockets.get(x.added) || 0) + 1);
-  for (const [id, n] of pockets) { const o = owned.get(id) || mine.get(id); if (o && copies(o) < n) owned.set(id, { ...o, n: o.n + n - copies(o) }); }
+  // But on pages without a set every pocket is a copy of its own. So a card on such a page here and on another in the backup is there twice.
+  const pockets = new Map(), both = new Set();
+  for (const s of [...stay, ...come]) if (s.set === ANY) for (const x of s.slots) if (x.one && x.added) { pockets.set(x.added, (pockets.get(x.added) || 0) + 1); if (come.includes(s) && mine.has(x.added)) both.add(x.added); }
+  for (const id of both) {
+    const m = mine.get(id), o = saved.owned.find(o => o.id === id), now = owned.get(id) || m, n = o ? Math.min(pockets.get(id), copies(m) + copies(o)) - copies(now) : 0, kind = now.f && !now.n ? 'f' : 'n';
+    if (n > 0) owned.set(id, { ...now, [kind]: now[kind] + n });
+  }
   return { sets, scans: [...stay.filter((s, i) => s !== here.scans[i]), ...come], owned: [...owned.values()] };
 }
 

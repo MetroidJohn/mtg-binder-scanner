@@ -29,7 +29,7 @@ function read(m) {
   const open = r.slots.map((x, i) => x.status === 'check' || x.status === 'empty' ? i : -1).filter(i => i >= 0), known = r.slots.length - open.length;
   if (r.aligned < 2 || known < (single ? 1 : 2)) {
     const a = all(), sure = l => l.filter(x => x.status === 'sure'), theirs = sure(a.any);
-    if (single) return theirs.length ? a : r;
+    if (single) return a.any.some(x => x.prints.length) ? a : r;
     if (theirs.filter(x => x.prints.some(p => p.set === code)).length < theirs.length / 2) return theirs.length > known ? a : r;
     // It is of this set after all, but its pockets were not found. Now they are.
     const again = recognizePage(img, index, { start: m.start ?? undefined, next: m.next, grid: m.grid, map: a.map });

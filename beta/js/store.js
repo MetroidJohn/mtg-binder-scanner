@@ -29,11 +29,13 @@ export const get = (s, k) => run(s, 'readonly', o => o.get(k));
 export const all = s => run(s, 'readonly', o => o.getAll());
 export const put = (s, v) => run(s, 'readwrite', o => o.put(v));
 export const del = (s, k) => run(s, 'readwrite', o => o.delete(k));
-// Many changes at once, of which either all happen or none: { store: records to put }. `empty` lists the stores to clear first.
-export async function change(records, empty = []) {
+// Many changes at once, of which either all happen or none: { store: records to put }. `empty` lists the stores to clear first, and
+// `gone` holds what to delete: { store: keys }.
+export async function change(records, empty = [], gone = {}) {
   const t = (await open).transaction(Object.keys(records), 'readwrite'), end = done(t);
   try {
     for (const s of empty) t.objectStore(s).clear();
+    for (const s in gone) for (const k of gone[s]) t.objectStore(s).delete(k);
     for (const s in records) for (const v of records[s]) t.objectStore(s).put(v);
   } catch (e) { end.catch(() => {}); t.abort(); throw e; }
   return end;

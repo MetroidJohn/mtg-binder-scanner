@@ -2,11 +2,11 @@ import { fingerprint } from './recognize.js';
 const API = 'https://api.scryfall.com';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-async function fetchOk(url, retries = 3, limit = 2e4) {
+async function fetchOk(url, retries = 3, limit = 2e4, more = {}) {
   for (let n = 0; ; n++) {
     let r = null;
     const stop = new AbortController(), timer = setTimeout(() => stop.abort(), limit); // for an answer to begin, not to finish
-    try { r = await fetch(url, { signal: stop.signal }); } catch { /* offline, dropped or silent: retry below */ } finally { clearTimeout(timer); }
+    try { r = await fetch(url, { ...more, signal: stop.signal }); } catch { /* offline, dropped or silent: retry below */ } finally { clearTimeout(timer); }
     if (r?.ok) return r;
     if (n === retries || (r && r.status !== 429 && r.status < 500)) throw new Error(`Could not reach ${new URL(url).host}. Check your connection and try again.`);
     await wait(1000 * 2 ** n);
@@ -34,6 +34,22 @@ async function fetchCards(code) {
 const toPrices = cards => Object.fromEntries(cards.map(({ id, prices: p = {}, tcgplayer_id: tcg, tcgplayer_etched_id: etched }) =>
   [id, [...[p.usd, p.usd_foil ?? p.usd_etched].map(v => v == null ? null : +v), tcg ?? etched ?? null]]));
 export const fetchPrices = async code => toPrices(await fetchCards(code));
+// The same for single cards from any set, which Scryfall answers 75 at a time.
+export async function fetchCardPrices(ids) {
+  const out = {};
+  for (let i = 0; i < ids.length; i += 75) {
+    if (i) await wait(200);
+    const body = JSON.stringify({ identifiers: ids.slice(i, i + 75).map(id => ({ id })) });
+    Object.assign(out, toPrices((await (await fetchOk(`${API}/cards/collection`, 2, 2e4, { method: 'POST', headers: { 'content-type': 'application/json' }, body })).json()).data));
+  }
+  return out;
+}
+// The fingerprint of one official picture, to even out the light on a photo of that card.
+export async function fetchPrint(src) {
+  const bmp = await createImageBitmap(await (await fetchOk(src, 1)).blob()), canvas = Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height }), g = canvas.getContext('2d', { willReadFrequently: true });
+  g.drawImage(bmp, 0, 0); bmp.close();
+  return fingerprint(g.getImageData(0, 0, canvas.width, canvas.height));
+}
 
 // TCGplayer's lowest listings, as { TCGplayer id: [regular, foil] } in US dollars. tools/lowest_prices.py saves
 // them to this repository's `prices` branch once a day, in files of 1000 ids.

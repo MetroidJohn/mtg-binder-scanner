@@ -20,12 +20,14 @@
   <div id="cam" class="cam">
     <video id="video" playsinline muted hidden></video>
     <div id="guide" class="guide" hidden></div>
+    <p class="turn">Turn your phone sideways</p>
     <div id="camMsg" class="cam-msg"><p id="camText">Choose the set you are scanning first.</p><button id="camStart" class="primary" hidden>Start camera</button></div>
   </div>
-  <div class="shape"><span id="shapeName">Page shape</span><div class="filter" id="layout" role="group" aria-labelledby="shapeName"><button data-g="3,3" class="on" aria-label="3 across, 3 down">3 × 3</button><button data-g="4,3" aria-label="4 across, 3 down">4 × 3</button></div></div>
+  <div class="shape"><span id="shapeName">Page shape</span><div class="filter" id="layout" role="group" aria-labelledby="shapeName"><button data-g="3,3" class="on" aria-label="3 across, 3 down">3 × 3</button><button data-g="4,3" aria-label="4 across, 3 down">4 × 3</button><button data-g="1,1" aria-label="Single card">Single</button></div><button id="light" aria-pressed="false" hidden>Flashlight</button></div>
   <div class="controls">
     <button id="pick" disabled>From photos</button>
     <button id="shoot" class="shoot" aria-label="Scan this page" disabled></button>
+    <button id="camStop" hidden>Done</button>
     <span id="busy" class="busy" role="status"></span>
     <input id="file" type="file" accept="image/*" multiple hidden>
   </div>

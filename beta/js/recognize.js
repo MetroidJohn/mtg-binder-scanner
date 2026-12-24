@@ -117,7 +117,7 @@ export function cells(int, x0, y0, bw, bh, gx, gy, out) {
 // Lighting-proof descriptor of a grid of cell colours. Working in logs turns shading and colour casts
 // into offsets; taking away most of the local average then removes shadows and soft glare.
 const tmpA = new Float32Array(1024), tmpB = new Float32Array(1024);
-function describe(raw, gx, gy, weight, out) {
+export function describe(raw, gx, gy, weight, out) {
   const n = gx * gy, R = gx > 10 ? 3 : 2, L = v => Math.log(v + 14), W = gx + 1;
   for (let i = 0; i < n; i++) {
     const r = L(raw[i * 3]), g = L(raw[i * 3 + 1]), b = L(raw[i * 3 + 2]);
@@ -219,7 +219,7 @@ const box = (s, { dx, dy, k }) => {
 const IDEAL = { dx: 0, dy: 0, k: 1 };
 
 // The largest group of slots whose matches agree on one placement of the grid.
-function consensus(hits, tol) {
+export function consensus(hits, tol) {
   let best = [], bestW = 0;
   for (const a of hits) {
     const [ax, ay] = slotCentre(a.s);

@@ -2,8 +2,9 @@
 // The file is a small web page that says what it is, followed by a zip archive. Phones can send a web page straight to Google
 // Drive, but not a zip file. Renamed to .zip, it opens in any other program too.
 import { crc, part, zip, unzip } from './zip.js';
+import { ANY, samePage } from './anyset.js';
 
-const APP = 'mtg-binder-scanner', VERSION = 1, TITLE = 'My Magic backup';
+const APP = 'mtg-binder-scanner', VERSION = 2, TITLE = 'My Magic backup';
 const safe = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const many = (n, what) => `${n.toLocaleString('en-CA')} ${what}${n === 1 ? '' : 's'}`;
 const gridOf = s => s.grid || [3, 3], copies = o => (o.n || 0) + (o.f || 0);
@@ -103,7 +104,7 @@ export async function readBackup(file, progress = () => {}) {
       scans.push({ ...s, photo: await photo(s.photo), slots });
       progress(scans.length, info.scans.length);
     }
-    return { made: info.made, open: sets.some(s => s.code === info.open) ? info.open : sets[0]?.code ?? null, shapes: info.shapes || {}, owned: info.owned, sets, scans };
+    return { made: info.made, open: info.open === ANY || sets.some(s => s.code === info.open && !s.part) ? info.open : sets.find(s => !s.part)?.code ?? (sets.length ? ANY : null), shapes: info.shapes || {}, owned: info.owned, sets, scans };
   } catch (e) { throw [UNREAD, DAMAGED].includes(e.message) ? e : new Error(DAMAGED); }
 }
 
@@ -114,29 +115,46 @@ const covers = (a, b) => { const ids = new Set(a.map(c => c.id)); return b.every
 // longer list, in which they stand elsewhere.
 function moved(scan, from, to) {
   if (sameList(from, to)) return scan;
-  const at = new Map(to.map((c, i) => [c.id, i])), go = p => p == null ? p : at.get(from[p]?.id) ?? null;
+  const at = new Map(to.map((c, i) => [c.id, i])), go = p => p == null || typeof p === 'string' ? p : at.get(from[p]?.id) ?? null;
   return { ...scan, start: go(scan.start), slots: scan.slots.map(x => {
     const card = go(x.card);
     return { ...x, card, status: x.card != null && card == null ? 'check' : x.status, expected: go(x.expected), behind: go(x.behind), ...(x.added === undefined ? {} : { added: go(x.added) }), candidates: (x.candidates || []).map(c => ({ ...c, card: go(c.card) })).filter(c => c.card != null) };
   }) };
 }
 
+// One list out of two: `s` with the cards that only `o` has. Of a set that is here as a whole, the order may not change.
+const withAll = (s, o) => { const ids = new Set(s.cards.map(c => c.id)), more = o.cards.filter(c => !ids.has(c.id)); return more.length ? { ...s, cards: [...s.cards, ...more] } : s; };
+function better(mine, theirs) {
+  if (!mine) return theirs;
+  if (mine.part && theirs.part) return withAll(mine, theirs);
+  if (mine.part) return withAll(theirs, mine);
+  if (theirs.part) return withAll(mine, theirs);
+  return covers(theirs.cards, mine.cards) && !covers(mine.cards, theirs.cards) ? theirs : mine;
+}
+
 // What has to be stored so that the phone has what is in the backup. Both are { sets, scans, owned }; so is the result.
 // Either everything on the phone makes way for it (`replace`), or it is added: what is here stays, and only what is missing comes in.
 export function restore(here, saved, replace) {
   const lists = new Map(saved.sets.map(s => {
-    const mine = here.sets.find(o => o.code === s.code), use = !mine || (covers(s.cards, mine.cards) && !covers(mine.cards, s.cards)) ? s : mine;
-    return [s.code, { mine, theirs: s, use }];
+    const mine = here.sets.find(o => o.code === s.code);
+    return [s.code, { mine, theirs: s, use: better(mine, s) }];
   }));
   const fit = (s, side) => { const l = lists.get(s.set); return l?.[side] ? moved(s, l[side].cards, l.use.cards) : s; };
   const sets = [...lists.values()].filter(l => l.use !== l.mine).map(l => l.use), scans = saved.scans.map(s => fit(s, 'theirs'));
   if (replace) return { sets, scans, owned: saved.owned };
   const stay = here.scans.map(s => fit(s, 'mine'));
   const page = s => [s.set, s.start, gridOf(s)].join(), ids = new Set(stay.map(s => s.id)), pages = new Set(stay.filter(s => s.start != null && s.startSure).map(page)), mine = new Map(here.owned.map(o => [o.id, o]));
-  return { sets,
-    scans: [...stay.filter((s, i) => s !== here.scans[i]), ...scans.filter(s => !ids.has(s.id) && !(s.startSure && pages.has(page(s))))],
-    // The higher count of a card is right more often: a page scanned again only ever counts one. Marking a foil is done by hand.
-    owned: saved.owned.filter(o => { const m = mine.get(o.id); return !m || copies(o) > copies(m) || (copies(o) === copies(m) && o.f > m.f); }) };
+  const more = scans.filter(s => !ids.has(s.id) && !(s.startSure && pages.has(page(s))) && !(s.set === ANY && stay.some(o => o.set === ANY && samePage(o, s))));
+  // Pages without a set are numbered as they come
+  let last = Math.max(0, ...stay.map(s => s.no || 0));
+  const come = more.map(s => s.set === ANY && stay.some(o => o.set === ANY && o.no === s.no) ? { ...s, no: ++last } : s);
+  // The higher count of a card is right more often: a page scanned again only ever counts one. Marking a foil is done by hand.
+  const owned = new Map(saved.owned.filter(o => { const m = mine.get(o.id); return !m || copies(o) > copies(m) || (copies(o) === copies(m) && o.f > m.f); }).map(o => [o.id, o]));
+  // But on pages without a set every pocket is a copy of its own, here and there.
+  const pockets = new Map();
+  for (const s of [...stay, ...come]) if (s.set === ANY) for (const x of s.slots) if (x.one && x.added) pockets.set(x.added, (pockets.get(x.added) || 0) + 1);
+  for (const [id, n] of pockets) { const o = owned.get(id) || mine.get(id); if (o && copies(o) < n) owned.set(id, { ...o, n: o.n + n - copies(o) }); }
+  return { sets, scans: [...stay.filter((s, i) => s !== here.scans[i]), ...come], owned: [...owned.values()] };
 }
 
 // ---------- trying it out ----------

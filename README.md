@@ -50,6 +50,23 @@ Tapping a card also looks up its current price and stock at Face to Face Games (
 
 `beta/` is a copy of the app to try new things in, at https://metroidjohn.github.io/mtg-binder-scanner/beta/. It has cards and settings of its own (see the top of `beta/js/store.js`), so nothing done there touches the real app. What proves itself there moves to the main folder.
 
+What it can do that the app cannot:
+
+- **Any set.** Finds out by itself which set each card is from, on pages with cards from different sets too, and adds them all to the collection. With a set open, cards of other sets on its pages are found as well.
+- **Single cards**, and a camera view that fills the screen, with a button for the phone's flashlight.
+- **A sound and lit-up pockets** when a page has been read: green for sure, orange for please check. The button in the corner of the camera view goes from the normal ping to off to a joke. For no joke, delete `beta/sounds/own.wav`.
+
+### The card library
+
+To know a card without being told its set, the phone needs something to compare it with: a fingerprint of every paper card there is, about 12 MB, downloaded once. `.github/workflows/library.yml` runs `tools/library.py` once a week, which makes fingerprints of new cards from Scryfall's list and small pictures and adds them to the `library` branch. The app fetches what is new once a day.
+
+### How it reads a page
+
+1. `js/pockets.js` finds the pockets with two small neural nets (`js/pockets.bin`), trained on drawn pages, that know what any Magic card looks like. `js/edges.js` lays the page straight along the edges of its cards.
+2. `js/search.js` compares each pocket with all 66,000 different pictures: first roughly, by colours, then the 300 likeliest piece by piece, so that glare, a shadow or a finger only costs the pieces it covers.
+3. `js/anypage.js` gives pockets that are still unclear another look, also in a brightened copy of the photo, and `js/byset.js` compares them with all cards of the set the page seems to be from.
+4. `js/anyset.js` picks the set where a picture was printed in several: the one that the rest of the page is from, else one you already have cards of, else the newest. Tap a card to change it.
+
 ## Running it
 
 No build step: serve the folder with any static web server. The camera only works over `https://` or on `localhost`.

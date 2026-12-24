@@ -38,7 +38,7 @@ export function merge(old, next) {
     } else if (o.status === 'sure' && x.status === 'check' && !other(o.card)) same();
     else if (o.status === 'sure' && x.status === 'empty' && poor) same();
     // So that a card this page added by mistake can still be taken back. Never when another card is in the pocket now.
-    if (x.card == null || x.card === o.card) x.added ??= o.added;
+    if (x.card == null || x.card === o.card || x.card === o.added) { x.added ??= o.added; if (o.one) x.one = true; }
     if (x.status === 'sure' && o.status === 'sure' && x.card === o.card && shows(o) && (!shows(x) || quality(o) > quality(x) + .05)) keep.push(i);
   });
   return keep;

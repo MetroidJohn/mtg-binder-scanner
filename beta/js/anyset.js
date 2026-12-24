@@ -1,0 +1,61 @@
+// Pages with cards from any set. Pure functions on pockets, next to pages.js.
+//
+// On a page of one set, a pocket names its card by its place in that set's list: a number. A card from another set, and every card
+// on a page without a set, is named by its Scryfall id: a text. The page keeps those cards itself, in `cards`.
+//
+// A card as the library gives it: { id, set, sn: name of the set, num, name, lang, finishes, rarity, img, normal, rel }. `normal`
+// is false for promos, boxed specials and reprint lists; `rel` is the date it came out.
+export const ANY = 'any';
+
+// Which printing is it? The same picture often appears in several sets, and a photo of a page does not show which one it is.
+// So: the set of the page if it has the card, else the set that the other cards on the page are from, else one you already have
+// cards from, else the newest.
+// pockets: [{ status, prints }], where `prints` are the printings that look like this, likeliest first, or none.
+// Returns for each pocket null or { card, others }: `others` says how many more sets it could just as well be from.
+export function choosePrints(pockets, { home = null, mine = new Set() } = {}) {
+  const usual = pockets.map(x => { const p = x?.prints || [], n = p.filter(c => c.normal); return n.length ? n : p; });
+  const setsOf = l => new Set(l.map(c => c.set)), votes = new Map();
+  usual.forEach((l, i) => { const s = setsOf(l); if (s.size === 1 && pockets[i].status === 'sure') votes.set(l[0].set, (votes.get(l[0].set) || 0) + 1); });
+  return usual.map((l, i) => {
+    if (!l.length) return null;
+    const all = pockets[i].prints, own = home && all.find(c => c.set === home);
+    if (own) return { card: own, others: 0 };
+    const near = [...setsOf(all)].filter(s => votes.get(s) >= 2).sort((a, b) => votes.get(b) - votes.get(a))[0];
+    if (near) return { card: all.find(c => c.set === near), others: 0 };
+    const had = [...setsOf(l)].filter(s => mine.has(s)), card = had.length ? l.find(c => c.set === had[0]) : l[0];
+    return { card, others: setsOf(l).size - 1 };
+  });
+}
+
+// Is this the same page, scanned again? Without an order to go by, it is if the same cards are in the same pockets. Only names count,
+// because you may have chosen another set for a card, and what the app read counts as well as what you made of it. A pocket that one of
+// the photos does not show clearly can only speak for it. Both pages have their cards in `cards`.
+export function samePage(a, b) {
+  if ((a.grid || [3, 3]).join() !== (b.grid || [3, 3]).join()) return false;
+  const names = new Map([...a.cards || [], ...b.cards || []].map(c => [c.id, c.name.split(' // ')[0]])), name = id => names.get(id) || id;
+  const said = x => [x.status === 'sure' ? x.card : null, x.byHand ? x.candidates?.[0]?.card : null].filter(id => id != null).map(name), guess = x => (x.candidates || []).slice(0, 3).map(c => name(c.card));
+  let same = 0, other = 0;
+  a.slots.forEach((x, i) => {
+    const y = b.slots[i], p = said(x), q = said(y);
+    if (p.length && q.length) p.some(n => q.includes(n)) ? same++ : other++;
+    else if (p.some(n => guess(y).includes(n)) || q.some(n => guess(x).includes(n))) same++;
+  });
+  const alone = s => s.slots.filter(x => said(x).length).length === 1;
+  return same >= (same + other) * .6 && (same > 1 || (same === 1 && alone(a) && alone(b)));
+}
+
+// What a page without a set is called: the names of its sets, the most frequent first.
+export function setsOn(slots, cardAt) {
+  const n = new Map();
+  for (const x of slots) { const c = x.status === 'sure' && cardAt(x.card); if (c?.sn) n.set(c.sn, (n.get(c.sn) || 0) + 1); }
+  return [...n.keys()].sort((a, b) => n.get(b) - n.get(a));
+}
+
+// Adds a card to the list of a set of which only your own cards are on the phone, in the order of the numbers.
+const order = (a, b) => a.num.localeCompare(b.num, 'en', { numeric: true });
+export function addCard(record, { set, sn, normal, rel, ...card }) {
+  const s = record || { code: set, name: sn, part: true, cards: [], entries: [] };
+  if (s.cards.some(c => c.id === card.id)) return null;
+  // Pages of a set that is here as a whole name cards by position, so there a card can only be added at the end.
+  return { ...s, cards: s.part ? [...s.cards, card].sort(order) : [...s.cards, card] };
+}

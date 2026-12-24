@@ -41,7 +41,7 @@ test('files that cannot be used say why', async () => {
   await fails(new Blob([]), /could not open that file/); await fails(new Blob(['hello']), /not a backup/);
   await fails(new Blob(['<!DOCTYPE html>\n<head>\n<title>My Magic collection</title>']), /page for friends/);
   await fails(zip([part('xl/workbook.xml', '<x/>')], ''), /not a backup/); await fails(zip([part('backup.json', '{"app":"other","v":1}')], ''), /not a backup/);
-  await fails(zip([part('backup.json', '{"app":"mtg-binder-scanner","v":2}')], ''), /newer version/);
+  await fails(zip([part('backup.json', '{"app":"mtg-binder-scanner","v":3}')], ''), /newer version/);
   for (const at of [900, all.length >> 1, all.length - 60, all.length - 1]) await fails(new Blob([all.slice(0, at)]), /damaged or not complete/);
   // A single changed byte anywhere in the archive is noticed.
   const from = Buffer.from(all).indexOf('PK\x03\x04');

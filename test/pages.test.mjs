@@ -1,6 +1,7 @@
 // node --test test/pages.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { missing } from '../js/pages.js';
 import { shows, merge, doubt } from '../js/pages.js';
 
 // Scores as real photos of real pages gave them. Cards are positions in the set.
@@ -52,4 +53,14 @@ test('one or two matches without any page order are asked about', () => {
   const few = [good(1), good(70), read('check', 3, [3, .5])], many = [good(1), good(70), good(33)];
   doubt(null, few); doubt(null, many); assert.deepEqual([...few, ...many].map(x => x.status), ['check', 'check', 'check', 'sure', 'sure', 'sure']);
   const placed = [good(1)]; doubt(0, placed); assert.equal(placed[0].status, 'sure');
+});
+
+test('what a binder of a set still lacks', () => {
+  const names = ['Ann', 'Bob', 'Cid', 'Dan', 'Eve', 'Fay', 'Gus', 'Hal', 'Ida', 'Joe', 'Kim // Kim Again', 'Lou', 'Plains', 'Ann', 'Bob', 'Kim', 'Max', 'Ned'], cards = names.map((name, i) => ({ id: `c${i}`, name })), at = (...have) => (scans = [], size = 3) => missing(cards, c => have.includes(+c.id.slice(1)), scans, size);
+  const page = (start, text) => ({ start, slots: [...text].map(x => ({ status: { X: 'sure', '.': 'empty', b: 'behind', '?': 'check' }[x] })) });
+  assert.deepEqual(at(0, 1, 3)(), [2], 'a page with one card may be there by chance, one with two is known');
+  assert.deepEqual(at(0, 1, 3)([page(3, 'X.b')]), [2, 4, 5], 'a scanned page is known, whatever is on it'); assert.deepEqual(at()([page(0, '...')]), [0, 1, 2]);
+  assert.deepEqual(at(0, 1, 3)([page(3, 'X.?')]), [2, 4], 'not a pocket that has to be checked'); assert.deepEqual(at(0)([{ ...page(0, 'X..'), start: null }]), [], 'nor a page with an unknown place');
+  assert.deepEqual(at(0)([page(9, '...'), page(12, '....'), page(16, '..')]), [9, 10, 11, 16, 17], 'no basic lands, and no second version of a card');
+  assert.deepEqual(at(13)([page(0, '...')]), [0, 1, 2], 'owning only another version does not fill the pocket'); assert.deepEqual(at(0, 1, 3)([], 6), [2, 4, 5], 'other page shapes');
 });

@@ -49,3 +49,19 @@ export function doubt(start, slots) {
   const sure = slots.filter(x => x.status === 'sure');
   if (start == null && sure.length < 3) for (const x of sure) x.status = 'check';
 }
+
+export const front = c => c.name.split(' // ')[0], BASIC = /^(Snow-Covered )?(Plains|Island|Swamp|Mountain|Forest|Wastes)$/;
+// Which cards a binder of this set still lacks, as positions in the set's list. Of each name only the first version counts, because
+// the later ones are special prints, and basic lands do not count. And only where the pocket is known to be empty: on pages that
+// were scanned, or that hold at least two cards (their photo may have been removed since), but not where a pocket is still to be
+// checked.
+export function missing(cards, have, scans, size = 9) {
+  const known = new Set(), unsure = new Set(), on = new Map(), names = new Set(), page = i => Math.floor(i / size);
+  for (const s of scans) if (s.start != null) s.slots.forEach((x, i) => (x.status === 'check' ? unsure : known).add(s.start + i));
+  cards.forEach((c, i) => { if (have(c)) on.set(page(i), (on.get(page(i)) || 0) + 1); });
+  return [...cards.keys()].filter(i => {
+    const name = front(cards[i]), first = !names.has(name);
+    names.add(name);
+    return first && !BASIC.test(name) && !have(cards[i]) && !unsure.has(i) && (known.has(i) || on.get(page(i)) > 1);
+  });
+}

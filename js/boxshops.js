@@ -3,7 +3,8 @@
 //
 // Shops listed here publish their product lists for other web pages to read, and their terms do not forbid
 // automated reading (checked December 2026). Shops whose terms do forbid it only ever get a link.
-// Lists are read when Box Search is opened, straight from the shop, and kept for a few hours.
+// Lists are read when Box Search is opened, straight from the shop, and kept for a few hours. Most shops add a list for each new
+// set, so tools/find_lists.mjs looks once a day for the ones that are needed. `lists` here is what is read without its answer.
 //
 // Delivery is to Ontario, from each shop's own shipping page: `free` is the order size that ships free,
 // `fee` the flat price below that. Without a `fee` the shop works it out at checkout.
@@ -11,16 +12,16 @@ export const ASSUMED_FEE = 17; // top of L'Atelier's stated $8 to $17 for one bo
 export const SHOPS = [
   { name: "L'Atelier TCG", city: 'Laval', site: 'https://ateliertcg.com', html: ['/en/magic/booster-boxes/', '/en/magic/collector-booster-boxes/', '/en/magic/bundles/', '/en/magic/commander-decks/'] },
   { name: 'Rémi Card Trader', city: 'Saint-Hubert', site: 'https://remicardtrader.ca', lists: ['cartes-magic-the-gathering'], free: 175, fee: 15 },
-  { name: 'Zone 151', city: 'Victoriaville', site: 'https://zone151.ca', lists: ['magic-booster-display', 'magic-collector-booster-box', 'magic-draft-booster', 'magic-commander-deck'], free: 200 },
-  { name: 'Taps Games', city: 'Alberta', site: 'https://tapsgames.com', lists: ['mtg-sealed-boxes', 'magic-the-gathering-commander-sealed-product'], free: 75 },
-  { name: 'Top Shelf', city: 'Oakville', site: 'https://topshelfco.ca', lists: ['magic-the-gathering-mtg-set-draft-booster-boxes', 'magic-the-gathering-mtg-collector-booster-boxes', 'magic-the-gathering-mtg-commander-decks'], free: 249 },
+  { name: 'Zone 151', city: 'Victoriaville', site: 'https://zone151.ca', lists: ['magic-booster-display', 'magic-collector-booster-box', 'magic-draft-booster', 'magic-commander-deck', 'magic-bundles', 'magic1'], free: 200 },
+  { name: 'Taps Games', city: 'Alberta', site: 'https://tapsgames.com', lists: ['mtg-sealed-boxes', 'magic-the-gathering-commander-sealed-product', 'mtg-aetherdrift'], free: 75 },
+  { name: 'Top Shelf', city: 'Oakville', site: 'https://topshelfco.ca', lists: ['magic-the-gathering-mtg'], free: 249 },
   { name: 'A & C Games', city: 'Toronto', site: 'https://acgamesonline.com', lists: ['magic-the-gathering-sealed-product', 'mtg-sealed-commander-decks'], free: 170 },
   { name: 'La Pioche', city: 'Québec City', site: 'https://boutiquelapioche.com', lists: ['magic-the-gathering-produits-scelles'], free: 150, fee: 16.99 },
-  { name: 'Le Coin du Jeu', city: 'Quebec', site: 'https://www.lecoindujeu.ca', lists: ['booster-boxes-and-bundles', 'commander-decks'], free: 150, fee: 20 },
+  { name: 'Le Coin du Jeu', city: 'Quebec', site: 'https://www.lecoindujeu.ca', lists: ['booster-boxes-and-bundles', 'commander-decks', 'magic-the-gathering-sealed-canada'], free: 150, fee: 20 },
   { name: 'House of Cards', city: '', site: 'https://houseofcards.ca', lists: ['booster-boxes', 'bundles', 'commander-preconstructed-decks'] },
-  { name: 'La Boîte Mystère', city: 'Laval', site: 'https://laboitemystere.com', lists: ['mtg-booster-box', 'mtg-pre-order', 'magic-single', 'mtg-commander-decks'], free: 450 }, // its site does not name provinces; a customer confirmed Ontario
+  { name: 'La Boîte Mystère', city: 'Laval', site: 'https://laboitemystere.com', lists: ['mtg-booster-box', 'mtg-pre-order', 'magic-single', 'mtg-commander-decks', 'mtg-star-trek', 'the-hobbit-mtg', 'mtg-marvel-super-heroes', 'magic-the-gathering-teenage-mutant-ninja-turtles', 'spiderman-mtg', 'avatar-mtg', 'final-fantasy-mtg'], free: 450 }, // its site does not name provinces; a customer confirmed Ontario
 ];
-export const FACE_TO_FACE = { name: 'Face to Face', city: 'Toronto, Montreal', free: 200 };
+export const FACE_TO_FACE = { name: 'Face to Face', city: 'Toronto, Montreal', site: 'https://facetofacegames.com', free: 200 };
 
 // What one box costs with delivery to Ontario. `total` ranks shops; `text` says how it was worked out.
 export function delivered(shop, price) {
@@ -47,12 +48,15 @@ export function fromAtelier(page, site) {
 }
 const keep = list => list.filter(([title, price]) => title && price >= 20);
 
-async function get(url) {
-  const r = await fetch(url, { signal: AbortSignal.timeout?.(2e4) });
-  if (!r.ok) throw new Error(`${url} answered ${r.status}`);
-  return r;
+// Tries twice, unless the first try got no answer in 20 seconds.
+async function get(url, again = true) {
+  const r = await fetch(url, { signal: AbortSignal.timeout?.(2e4) }).catch(e => { if (!again || e.name === 'TimeoutError') throw e; });
+  if (r?.ok || r?.status === 404) return r;
+  if (!again) throw new Error(`${url} answered ${r.status}`);
+  await new Promise(ok => setTimeout(ok, 1e3));
+  return get(url, false);
 }
-export async function readShop(shop) {
+export async function readShop(shop, lists = shop.lists || []) {
   const out = [];
   for (const path of shop.html || []) {
     for (let n = 1, more = true; more && n < 6; n++) {
@@ -61,14 +65,20 @@ export async function readShop(shop) {
       more = page.includes(`page=${n + 1}`);
     }
   }
-  for (const list of shop.lists || []) {
-    for (let n = 1; n < 5; n++) {
-      // country=CA matters: seen from another country, these shops answer in that currency and hide products.
-      const { products } = await (await get(`${shop.site}/collections/${list}/products.json?limit=250&page=${n}&country=CA`)).json();
-      out.push(...fromShopify(products, shop.site));
-      if (products.length < 250) break;
+  let next = 0;
+  await Promise.all([0, 1, 2].map(async () => { // three lists at a time
+    while (next < lists.length) {
+      const list = lists[next++];
+      for (let n = 1; n < 5; n++) {
+        // country=CA matters: seen from another country, these shops answer in that currency and hide products.
+        const r = await get(`${shop.site}/collections/${list}/products.json?limit=250&page=${n}&country=CA`);
+        if (r.status === 404) break; // the shop took this list down
+        const { products } = await r.json();
+        out.push(...fromShopify(products, shop.site));
+        if (products.length < 250) break;
+      }
     }
-  }
+  }));
   // An empty list means the shop is hiding something, not that it sells nothing.
   if (!out.length) throw new Error(`${shop.name} sent an empty list`);
   return keep(out);
@@ -88,7 +98,7 @@ const PLAIN = new Set([...STOP, ...words(`booster boosters box boxes display dis
 const KINDS = [['collector', /\bcollect(or|ors)\b/], ['play', /\bplay\b|\bboosters? de jeu\b/], ['set', /(?<!\bcore )\bset (boosters?|box|display)\b/], ['draft', /\bdraft\b/], ['jumpstart', /\bjump ?start\b/],
   ['epilogue', /\bepilogue\b/], ['beyond', /\bbeyond boosters?\b(?! box topper)/], ['theme', /\btheme\b/], ['vip', /\bvip\b/], ['bundle', /\bbundle\b|\bfat pack\b/], ['gift', /\bgift\b/], ['special', /\bholiday\b|\bspecial edition\b/]];
 const kindOf = s => { const t = plain(s); return KINDS.filter(([, r]) => r.test(t)).map(([k]) => k).join('+'); };
-const NOT = /\b(case|cases|caisse|caisses|topper|sample|omega|prerelease|avant premiere|commander decks?|decks? commander|event deck|theme decks?|planeswalker decks?|starter|beginner|scene box|deck box|draft night|set of|ensemble de|lot of|sleeves?|playmat|binder|empty|vide)\b/;
+const NOT = /\b(case|cases|caisse|caisses|topper|sample|omega|prerelease|avant premiere|commander decks?|decks? commander|event deck|theme decks?|planeswalker decks?|starter|beginner|scene box|deck box|draft night|set of|ensemble de|lot of|sleeves?|playmat|binder|empty|vide|opened|like new|usagee?)\b/;
 const LANGUAGES = [['French', /\bfr\b|\bfrancais|\bfrench\b/], ['Japanese', /\bjp\b|\bjapon|\bjapanese\b/], ['German', /\ballemand|\bgerman\b/], ['Spanish', /\bespagnol|\bspanish\b/],
   ['Italian', /\bitalien|\bitalian\b/], ['Chinese', /\bchinois|\bchinese\b/], ['Korean', /\bcoreen|\bkorean\b/], ['Russian', /\brusse\b|\brussian\b/], ['Portuguese', /\bportug/]];
 const languageOf = s => LANGUAGES.find(([, r]) => r.test(plain(s)))?.[0] || '';
@@ -217,7 +227,7 @@ export function deckTitle(name) {
   const what = d.kind === 'group' ? `Set of ${d.count} decks` : d.kind === 'box' ? (d.deck ? `Sealed box of ${d.deck}` : 'Sealed box of decks') : d.deck;
   return { text: what + edition, order: ['box', 'group', 'deck'].indexOf(d.kind) * 2 + (d.edition ? 1 : 0), ...d };
 }
-const NOT_DECK = /\b(boosters?|sleeves?|deck box|playmat|binder|oversized|near mint|lightly played|theme decks?|event decks?|planeswalker decks?|intro|kit|bundle|scene box|minimal packaging|challenger|brawl decks?|empty|vide|custom|tapis|protege)\b/;
+const NOT_DECK = /\b(boosters?|sleeves?|deck box|playmat|binder|oversized|near mint|lightly played|theme decks?|event decks?|planeswalker decks?|intro|kit|bundle|scene box|minimal packaging|challenger|brawl decks?|empty|vide|custom|tapis|protege|album|portfolio|wall scroll|omnihive|ug|ultimate guard|gamegenic|ultra pro|dragon shield|opened|like new|usagee?)\b/;
 export function matchDeck([full, price], index, rate, why = () => {}) {
   const title = tidy(full), t = plain(title);
   const says = /\bcommander\b|\bdecks?\b/.test(t); // some shops only write "Tarkir: Dragonstorm - Mardu Surge"
@@ -249,8 +259,10 @@ export function matchDeck([full, price], index, rate, why = () => {}) {
     hits = [same, boxes].map(l => l.filter(d => d.usd != null && priceFits(price, d, rate))).find(l => l.length) || [];
   } else {
     if (!best.length) {
-      // No deck named: fine when the set only has one.
-      const only = set?.s.decks.filter(d => d.kind === 'deck' && sameEdition(d, set.s)) || [];
+      // No deck named: fine when the set only has one. At over twice the price of any one of them, it is the box with all of them.
+      const only = set?.s.decks.filter(d => d.kind === 'deck' && sameEdition(d, set.s)) || [], dearest = Math.max(...only.map(d => d.usd ?? Infinity)) * rate;
+      const whole = only.length > 1 && /\bcommander decks?\b/.test(t) && price > 2.2 * dearest ? set.s.decks.filter(d => d.kind === 'box' && sameEdition(d, set.s) && d.sure && price / (d.usd * rate) > .6 && price / (d.usd * rate) < 1.6) : [];
+      if (whole.length === 1) return { id: whole[0].id, lang, note: 'check that it is the whole box' };
       if (only.length !== 1 || !/\bcommander\b/.test(t)) return why(set ? 'deck not recognised' : 'set not recognised'), null;
       best = [{ s: set.s, d: only[0] }];
     }
@@ -269,7 +281,7 @@ export function matchShop(entries, index, rate) {
   for (const entry of entries) {
     const m = matchBox(entry, index, rate) || matchDeck(entry, index, rate);
     if (!m) continue;
-    const [title, price, stock, url, note] = entry, offer = { price, stock, url, lang: m.lang, title, note: [note, /\breprint\b|r[eé]impression/i.test(title) && 'reprint'].filter(Boolean).join(', ') };
+    const [title, price, stock, url, note] = entry, offer = { price, stock, url, lang: m.lang, title, note: [note, m.note, /\breprint\b|r[eé]impression/i.test(title) && 'reprint'].filter(Boolean).join(', ') };
     const [a, b] = [rank(offer), out[m.id] && rank(out[m.id])], d = b ? a.findIndex((v, k) => v !== b[k]) : 0;
     if (!b || (d >= 0 && a[d] < b[d])) out[m.id] = offer;
   }

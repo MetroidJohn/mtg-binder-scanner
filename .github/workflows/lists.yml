@@ -1,0 +1,36 @@
+# Once a day, finds which lists of each shop hold its Magic boxes and decks, and saves them to the `lists` branch, where the app reads them.
+name: Shop lists
+on:
+  schedule:
+    - cron: '47 9 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [tools/find_lists.mjs, .github/workflows/lists.yml]
+permissions:
+  contents: write
+concurrency: lists
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Find lists
+        run: |
+          git fetch --depth=1 origin prices
+          git show FETCH_HEAD:boxes.json > /tmp/boxes.json
+          (git fetch --depth=1 origin lists && git show FETCH_HEAD:lists.json) > /tmp/yesterday.json || echo '{}' > /tmp/yesterday.json
+          mkdir -p out
+          node tools/find_lists.mjs /tmp/boxes.json /tmp/yesterday.json > out/lists.json
+          cat out/lists.json
+      - name: Save to the lists branch
+        run: |
+          git checkout --orphan new-lists
+          git rm -rfq --cached .
+          git --work-tree=out add -A
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -qm "Shop lists $(date -u +%F)"
+          git push -f origin HEAD:refs/heads/lists

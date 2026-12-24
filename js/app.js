@@ -1,5 +1,5 @@
 import * as db from './store.js';
-import { listSets, downloadSet, fetchPrices, fetchRate, fetchLowest, fetchBoxes } from './scryfall.js';
+import { listSets, downloadSet, fetchPrices, fetchRate, fetchLowest, fetchBoxes, fetchLists, goodLists } from './scryfall.js';
 import { lookUp, lookUpBox, lookUpDeck, boxName, searchUrl, slug } from './facetoface.js';
 import { collectionSheet } from './xlsx.js';
 import { SHOPS, FACE_TO_FACE, delivered, readShop, bySet, indexSets, matchShop, deckTitle } from './boxshops.js';
@@ -302,7 +302,8 @@ function games401(c) {
 // and go after a day.
 const FRESH = 72e5;
 let boxes = sane(read('boxes'), v => v.at && v.sets.every(g => g.set && g.date != null && g.boxes && g.decks)), boxKind = 'boxes', loading = null, boxError = '';
-const market = sane(read('market'), v => Object.values(v.shops).every(x => x.at && x.items)) || { shops: {} }, silent = new Map();
+const market = sane(read('market'), v => v.v === 2 && Object.values(v.shops).every(x => x.at && x.items)) || { v: 2, shops: {} }, silent = new Map();
+let lists = sane(read('lists'), goodLists) || {}; // which lists of each shop to read, refreshed daily; optional
 // Face to Face is asked product by product, only for the set on screen: name -> { at, busy, offer, failed }. Refresh sets `since`.
 const ftf = new Map();
 let since = 0, reading = 0, asked = 0;
@@ -331,8 +332,8 @@ function settle() {
   moved = Date.now(); drawBoxes();
 }
 // Only one download at a time, however often the tab is opened meanwhile. A list from yesterday will do if today's is slow.
-const loadBoxes = () => boxes && Date.now() - boxes.at < DAY ? null : loading ||= fetchBoxes(boxes ? 8e3 : 2e4)
-  .then(list => { save('boxes', boxes = { at: Date.now(), sets: bySet(list) }); boxError = ''; }, e => { boxError = e.message; }).finally(() => { loading = null; });
+const loadBoxes = () => boxes && Date.now() - boxes.at < DAY ? null : loading ||= Promise.all([fetchBoxes(boxes ? 8e3 : 2e4), fetchLists().then(v => save('lists', lists = v), () => {})])
+  .then(([list]) => { save('boxes', boxes = { at: Date.now(), sets: bySet(list) }); boxError = ''; }, e => { boxError = e.message; }).finally(() => { loading = null; });
 async function openBoxes(force) {
   begin();
   const cutOff = silent.size === SHOPS.length; // no shop answered: that was the phone's connection
@@ -350,7 +351,7 @@ async function readMarket(due) {
   const index = indexSets(boxes.sets), dollar = rate?.cad || 1.4;
   await Promise.all(due.map(async shop => {
     // Saved shop by shop, so that leaving halfway loses nothing: whatever is missing is read next time.
-    try { market.shops[shop.name] = { at: Date.now(), items: matchShop(await readShop(shop), index, dollar) }; silent.delete(shop.name); save('market', market); }
+    try { market.shops[shop.name] = { at: Date.now(), items: matchShop(await readShop(shop, lists[shop.name]), index, dollar) }; silent.delete(shop.name); save('market', market); }
     catch { silent.set(shop.name, Date.now()); }
     reading--; settle();
   }));
@@ -415,6 +416,13 @@ function showAge() {
     : heard.length ? `Shops checked ${ago(Math.min(...heard))}${quiet.length ? `. No answer from ${quiet.map(s => s.name).join(', ')}` : ''}` : '';
   $('boxRefresh').disabled = !!(reading || loading);
 }
+// What each shop has of this set. A shop that does not list a box is not shown under that box, so this is where to see it was read.
+function whoHas(goods) {
+  const rows = [...SHOPS.map(shop => [shop, goods.map(([b]) => market.shops[shop.name]?.items[b[0]]), silent.has(shop.name)]), [FACE_TO_FACE, goods.map(([, face]) => face.offer), goods.some(([, face]) => face.failed)]];
+  const say = offers => { const have = offers.filter(Boolean), here = have.filter(o => o.stock).length, out = have.length - here; return [here && `${here} in stock`, out && `${out} sold out`].filter(Boolean).join(', ') || 'none listed'; };
+  return el('details', {}, el('summary', { textContent: `What each shop has (${rows.length} shops)` }), el('div', { className: 'more who' }, ...rows.map(([shop, offers, quiet]) =>
+    el('a', { href: shop.site, target: '_blank', rel: 'noopener' }, shop.name, el('small', { textContent: busy() && !partial ? 'checking\u2026' : quiet ? 'no answer' : say(offers) })))));
+}
 function drawBoxes() {
   showAge();
   if (!boxes) return $('boxList').replaceChildren(el('p', { className: 'note', textContent: loading || !boxError ? 'Loading boxes…' : `${boxError} Then tap Refresh.` }));
@@ -423,7 +431,7 @@ function drawBoxes() {
   // Ordinary boxes before bundles, sealed boxes of decks before single decks, then by usual price.
   const usual = b => (boxKind === 'decks' ? deckTitle(b[1]).order : /\bbundle|fat pack/i.test(b[1]) ? 1 : 0) * 1e6 + (b[3] ?? b[2] ?? 1e5), open = [...$('boxList').querySelectorAll('details')].map(d => d.open), soon = one && one.date > new Date().toISOString().slice(0, 10);
   const goods = one ? [...one[boxKind]].sort((a, b) => usual(a) - usual(b)).map(b => [b, askFaceToFace(one, b[1], deckIn(b[1]), b[3])]) : [];
-  $('boxList').replaceChildren(...(one ? [el('h2', { textContent: `${one.set}, ${one.date.slice(0, 4)}` }), soon ? el('p', { className: 'note', textContent: `Not out yet. Releases ${new Date(`${one.date}T12:00`).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}, so these are pre-orders.` }) : '',
+  $('boxList').replaceChildren(...(one ? [el('h2', { textContent: `${one.set}, ${one.date.slice(0, 4)}` }), soon ? el('p', { className: 'note', textContent: `Not out yet. Releases ${new Date(`${one.date}T12:00`).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' })}, so these are pre-orders.` }) : '', whoHas(goods),
     ...goods.map(([b, face]) => boxCard(one, b, face)),
     el('p', { className: 'note', textContent: 'Canadian dollars, before tax. "Cheapest" counts delivery to Ontario. Where a shop works that out at checkout, $17 is assumed. Prices can change, so check on the shop\u2019s page before you pay.' })] : []),
     ...(others.length ? [el('h3', { textContent: one ? 'Related sets' : q ? 'Choose a set' : 'Newest sets' }), el('div', { className: 'opts' }, ...others)] : []),

@@ -58,6 +58,14 @@ export async function fetchBoxes(limit) {
   throw new Error('Could not load the list of boxes. Check your connection.');
 }
 
+// Which of each shop's lists hold its boxes and decks, found once a day by tools/find_lists.mjs: { shop name: [list, ...] }.
+export async function fetchLists() {
+  const lists = await (await fetch('https://raw.githubusercontent.com/MetroidJohn/mtg-binder-scanner/lists/lists.json', { signal: AbortSignal.timeout?.(8e3) })).json();
+  if (!goodLists(lists)) throw new Error('Damaged list');
+  return lists;
+}
+export const goodLists = v => Object.values(v).every(l => l.length && l.every(h => /^[\w%.-]+$/.test(h)));
+
 // Canadian dollars per US dollar, from the European Central Bank's daily rates.
 export async function fetchRate() {
   const { rates, date } = await (await fetchOk('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CAD', 1, 8e3)).json();

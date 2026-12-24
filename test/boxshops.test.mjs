@@ -1,7 +1,8 @@
 // node --test test/boxshops.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bySet, indexSets, matchBox, matchDeck, deckOf, deckTitle, matchShop, delivered, fromShopify, fromAtelier } from '../js/boxshops.js';
+import { bySet, indexSets, matchBox, matchDeck, deckOf, deckTitle, matchShop, delivered, fromShopify, fromAtelier, readShop } from '../js/boxshops.js';
+import { choose } from '../tools/find_lists.mjs';
 
 // [TCGplayer id, name, lowest, market] in US dollars. Prices are made up but in proportion.
 const SETS = [
@@ -180,4 +181,31 @@ test('the old set called "Commander" does not claim every deck', () => {
     { set: 'Commander: Nauctis: The Sunken Realm', date: '2027-02-05', boxes: [], decks: [[2, 'Nauctis: The Sunken Realm Commander Deck Case', 160, 169]] }]));
   assert.equal(matchDeck(['MTG Nauctis Commander Decks (Set of 4)', 209.99], list, 1.44)?.id, 2);
   assert.equal(matchDeck(['MTG Commander Heavenly Inferno Deck', 169.99], list, 1.44)?.id, 1);
+});
+
+test('decks: accessories and opened products are refused, and a whole box is known by its price', () => {
+  const list = indexSets(bySet([{ set: 'Commander: Star Trek', date: '2026-11-13', boxes: [], decks: [[1, 'Star Trek Commander Deck - Klingon Fury', 28, 33.25], [2, 'Star Trek Commander Deck - We Are the Borg', 63, 67.15], [3, 'Star Trek Commander Deck Case', 193, 206.64], [4, "Star Trek Commander Deck - We Are the Borg (Collector's Edition)", 156, 160.14], [5, "Star Trek Commander Deck - Klingon Fury (Collector's Edition)", 65, 72.29], [6, "Star Trek Commander Deck Case (Collector's Edition)", 425, 435.68]] }]));
+  const at = (title, price) => matchDeck([title, price], list, 1.44);
+  assert.deepEqual(at('Magic: The Gathering - Star Trek - Collector Commander Deck', 639.99), { id: 6, lang: '', note: 'check that it is the whole box' });
+  assert.equal(at('Magic: The Gathering - Star Trek - Commander Deck (EN)', 249.99).id, 3);
+  assert.equal(at('Magic: The Gathering - Star Trek - Commander Deck (EN)', 69.99), null, 'one deck, and no saying which');
+  for (const no of ['UG Deck Case Omnihive 1000+ MTG Star Trek', 'Ultimate Guard Deck Case 100+ MTG Star Trek', 'Gamegenic Star Trek Album - Klingon Fury', 'MTG Star Trek Commander Deck Klingon Fury (Opened, Like New)']) assert.equal(at(no, 60), null, no);
+});
+
+test('a shop is read list by list: one that is gone is skipped, one that fails twice fails the shop', async () => {
+  const real = globalThis.fetch, asked = [], product = h => ({ title: h, handle: h, variants: [{ title: 'Default Title', price: '100', available: true }] });
+  const answers = { a: [200, { products: [product('one')] }], gone: [404, {}], b: [200, { products: [product('two')] }], down: [500, {}] };
+  globalThis.fetch = async url => { const l = /collections\/([^/]+)/.exec(url)[1]; asked.push(l); const [status, body] = answers[l]; return { ok: status === 200, status, json: async () => body }; };
+  try {
+    const shop = { name: 'S', site: 'https://shop.example', lists: ['a'] };
+    assert.deepEqual((await readShop(shop)).map(e => e[0]), ['one']);
+    assert.deepEqual((await readShop(shop, ['a', 'gone', 'b'])).map(e => e[0]).sort(), ['one', 'two']);
+    asked.length = 0; await assert.rejects(readShop(shop, ['a', 'down'])); assert.equal(asked.filter(l => l === 'down').length, 2);
+    await assert.rejects(readShop(shop, ['gone']), /empty list/);
+  } finally { globalThis.fetch = real; }
+});
+
+test('the daily job picks the usual lists, then the cheapest that add something, in stock first', () => {
+  const hit = (key, stock, recent = true) => ({ key, stock, recent }), lists = [{ handle: 'usual', cost: 30, hits: [hit('a', true)] }, { handle: 'empty', cost: 9, hits: [] }, { handle: 'everything', cost: 200, hits: [hit('a', true), hit('b', true), hit('c', false)] }, { handle: 'new-set', cost: 9, hits: [hit('b', true)] }, { handle: 'last-set', cost: 9, hits: [hit('c', false)] }, { handle: 'bulky', cost: 90, hits: [hit('d', false)] }, { handle: 'old-set', cost: 9, hits: [hit('e', false, false)] }];
+  assert.deepEqual(choose(['usual', 'empty', 'deleted'], lists), ['usual', 'new-set', 'last-set']);
 });

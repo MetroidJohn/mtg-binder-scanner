@@ -27,6 +27,8 @@ Prices appear together once every shop has answered, or after six seconds. One i
 
 Shops, delivery costs and the title matching are in `js/boxshops.js`. Run `node --test test/boxshops.test.mjs` after changing it.
 
+Shops spread their products over many lists and add new ones with every set. `.github/workflows/lists.yml` runs `tools/find_lists.mjs` once a day to find the few lists per shop that hold all of its boxes and decks, and saves them to the `lists` branch for the app.
+
 ## Prices
 
 Prices are TCGplayer's US dollar market prices, supplied by Scryfall and converted to Canadian dollars at the European Central Bank's daily rate (from frankfurter.dev). They refresh once a day, or with "Update prices". They are a guide, not what a Canadian shop will charge.

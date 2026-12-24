@@ -60,7 +60,7 @@ details { margin-top:16px; border-top:1px solid var(--line); padding-top:4px; } 
 .shop b,.shop small { display:block; } .shop small { color:var(--dim); } .amount { font-weight:600; font-size:17px; text-align:right; white-space:nowrap; } .pick .amount { color:var(--ok); } .amount em { font-style:normal; font-size:14px; color:var(--go); }
 .box details { margin-top:0; border-top:0; padding:0; } .box summary { padding:8px 0; font-size:14px; color:var(--dim); }
 .chips { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:14px; color:var(--dim); align-items:center; } .chips a { color:var(--text); padding:8px 0; }
-.more { display:grid; margin-bottom:10px; } .more b { font-size:14px; } .more a { color:var(--text); font-size:15px; padding:9px 0; border-bottom:1px solid var(--line); } .who a { display:flex; justify-content:space-between; gap:12px; } .who small { color:var(--dim); text-align:right; } #boxList>details { margin-top:0; }
+.more { display:grid; margin-bottom:10px; } .more b { font-size:14px; } .more a { color:var(--text); font-size:15px; padding:9px 0; border-bottom:1px solid var(--line); } .who a { display:flex; justify-content:space-between; align-items:center; gap:12px; } .who small { color:var(--dim); text-align:right; } #boxList>details { margin-top:0; }
 #find { margin-top:8px; }
 .list { display:grid; grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:8px; margin-top:12px; }
 .sets { display:grid; gap:6px; margin-top:10px; max-height:60dvh; overflow:auto; }

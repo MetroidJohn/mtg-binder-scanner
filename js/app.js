@@ -497,12 +497,27 @@ function photo({ s, i }) {
   crops(s).then(cut => b.firstChild.replaceWith(cut(i, 504)), () => { b.disabled = true; b.lastChild.textContent = 'This photo could not be opened.'; });
   return b;
 }
-function tile(c, place) {
-  const o = owned.get(c.id), from = homeOf(c);
-  const open = () => show(`#${c.num} ${c.name}`, null, everything || place ? el('p', { className: 'note', textContent: [everything && from.name, place?.text].filter(Boolean).join('. ') }) : null,
+// One card: your photo of it and the official picture, how many you own, and the shops. `linked`: opened from outside the list.
+function openCard(c, place, linked) {
+  const o = owned.get(c.id), named = everything || linked;
+  show(`#${c.num} ${c.name}`, null, named || place ? el('p', { className: 'note', textContent: [named && homeOf(c).name, place?.text].filter(Boolean).join('. ') }) : null,
     ...(place ? [el('div', { className: 'pair both' }, photo(place), el('div', { className: 'tile' }, pic(c), el('b', { textContent: 'Official picture' }))), counts(c)] : [el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(c)), counts(c))]),
     o && !place ? el('p', { className: 'note', textContent: 'No photo of yours yet. Scan the page it is on to see it here.' }) : null, tcgplayer(c), store(c), games401(c));
-  return el('button', { className: `tile ${o ? 'have' : 'missing'}`, onclick: open }, pic(c), el('b', { textContent: `#${c.num} ${c.name}` }),
+  if (linked && place) dlg.querySelector('.both button').click(); // whoever follows a link wants to see the photo
+}
+// A link in the spreadsheet, #card=<Scryfall id>, opens that card. The photo is only on the phone it was taken with.
+async function openLinked() {
+  const id = /^#card=([\w-]+)$/.exec(location.hash)?.[1];
+  if (!id) return;
+  history.replaceState(null, '', location.pathname + location.search); // so that the same link works again
+  await loadLibrary();
+  const c = library.home.get(id)?.cards.find(c => c.id === id);
+  if (!c || !total(c)) return toast('That card is not in the collection on this device. Open the link on the phone you scanned it with.');
+  openCard(c, library.places.get(id), true);
+}
+function tile(c, place) {
+  const o = owned.get(c.id), from = homeOf(c);
+  return el('button', { className: `tile ${o ? 'have' : 'missing'}`, onclick: () => openCard(c, place) }, pic(c), el('b', { textContent: `#${c.num} ${c.name}` }),
     everything ? el('em', { textContent: from.name }) : null, place ? el('em', { textContent: place.text }) : null,
     el('em', { textContent: o ? `Have ${owns(o)}` : 'Missing' }), el('span', { className: 'price', textContent: money(price(c)) }));
 }
@@ -647,5 +662,6 @@ $('filter').onclick = e => { if (!e.target.dataset.f) return; filter = e.target.
   navigator.storage?.persist?.();
   const last = localStorage.set && await db.get('sets', localStorage.set);
   last ? await useSet(last) : chooseSet();
+  openLinked(); addEventListener('hashchange', openLinked);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

@@ -19,7 +19,7 @@ export const SHOPS = [
   { name: 'La Pioche', city: 'Québec City', site: 'https://boutiquelapioche.com', lists: ['magic-the-gathering-produits-scelles'], free: 150, fee: 16.99 },
   { name: 'Le Coin du Jeu', city: 'Quebec', site: 'https://www.lecoindujeu.ca', lists: ['booster-boxes-and-bundles', 'commander-decks', 'magic-the-gathering-sealed-canada'], free: 150, fee: 20 },
   { name: 'House of Cards', city: '', site: 'https://houseofcards.ca', lists: ['booster-boxes', 'bundles', 'commander-preconstructed-decks'] },
-  { name: 'La Boîte Mystère', city: 'Laval', site: 'https://laboitemystere.com', lists: ['mtg-booster-box', 'mtg-pre-order', 'magic-single', 'mtg-commander-decks', 'mtg-star-trek', 'the-hobbit-mtg', 'mtg-marvel-super-heroes', 'magic-the-gathering-teenage-mutant-ninja-turtles', 'spiderman-mtg', 'avatar-mtg', 'final-fantasy-mtg', 'reality-fracture'], free: 450 }, // its site does not name provinces; a customer confirmed Ontario
+  { name: 'La Boîte Mystère', city: 'Laval', site: 'https://laboitemystere.com', lists: ['mtg-booster-box', 'mtg-pre-order', 'magic-single', 'mtg-commander-decks', 'mtg-star-trek', 'the-hobbit-mtg', 'mtg-marvel-super-heroes', 'magic-the-gathering-teenage-mutant-ninja-turtles', 'spiderman-mtg', 'avatar-mtg', 'final-fantasy-mtg', 'reality-fracture', 'lorwyn-eclipsed', 'secrets-of-strixhaven'], free: 450 }, // its site does not name provinces; a customer confirmed Ontario
 ];
 export const FACE_TO_FACE = { name: 'Face to Face', city: 'Toronto, Montreal', site: 'https://facetofacegames.com', free: 200 };
 

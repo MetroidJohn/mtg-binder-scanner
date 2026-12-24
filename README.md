@@ -1,11 +1,11 @@
 # Binder Scanner
 
-Catalogue a Magic: The Gathering binder with your phone, nine cards at a time. Pick a set, photograph each 3x3 page, and the app works out which card is in every pocket and which are missing.
+Catalogue a Magic: The Gathering binder with your phone, a whole page at a time. Pick a set, photograph each page (3x3, or 4 across by 3 down), and the app works out which card is in every pocket and which are missing.
 
 ## Using it
 
 1. Choose the set. Its card list and picture fingerprints are downloaded from Scryfall once, then kept on the phone.
-2. Fit all nine pockets in the frame and tap the round button. You can turn the page while it reads the last one. "From photos" takes existing pictures, several at once.
+2. Choose your page shape, fit every pocket in the frame and tap the round button. You can turn the page while it reads the last one. "From photos" takes existing pictures, several at once.
 3. Green pockets are saved. Orange ones need a tap to confirm. Tap any pocket to change it, add copies or mark a foil.
 4. The Cards tab lists what you have and what is missing, and exports a CSV. Switch it to "All my sets" to search everything you own; each result shows its set, page and pocket.
 
@@ -34,7 +34,7 @@ No build step: serve the folder with any static web server. The camera only work
 
 ## How recognition works (`js/recognize.js`)
 
-1. Slide a card-sized window over the photo to find cards, then fit the 3x3 grid and straighten the page.
+1. Slide a card-sized window over the photo to find cards, then fit the grid of pockets and straighten the page.
 2. Compare each pocket's artwork with every card in the set, using fingerprints that ignore shadow and colour cast.
 3. Let the recognised cards vote on which page this is, then use that to settle weaker matches and spot cards showing through.
 4. Anything not clear is flagged instead of guessed.

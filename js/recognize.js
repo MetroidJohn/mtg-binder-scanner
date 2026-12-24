@@ -1,16 +1,20 @@
 // Recognition engine. Pure functions on raw pixels, shared by the browser worker and the Node tests.
 //
-// Units: "page mm" puts (0,0) at the top-left of the 3x3 pocket grid. A homography H maps page mm
+// Units: "page mm" puts (0,0) at the top-left of the pocket grid. A homography H maps page mm
 // to photo pixels. Cards are matched on artwork, never on the tiny collector number.
 
 export const CARD_W = 63, CARD_H = 88;
 export const PITCH_X = 67, PITCH_Y = 92;            // distance between pocket centres
-export const PAGE_W = PITCH_X * 3, PAGE_H = PITCH_Y * 3;
+// Pockets on a page: 3 across and 3 down unless setGrid says otherwise.
+export let COLS = 3, ROWS = 3, POCKETS = 9, PAGE_W = PITCH_X * 3, PAGE_H = PITCH_Y * 3;
+export function setGrid([cols, rows] = [3, 3]) {
+  COLS = cols; ROWS = rows; POCKETS = cols * rows; PAGE_W = PITCH_X * cols; PAGE_H = PITCH_Y * rows;
+}
 const MARGIN = 26, PPM = 2;                         // border around the page, and working pixels per mm
 const FX = 16, FY = 22, CX = 8, CY = 11;            // fine and coarse descriptor grids
 export const FINE = FX * FY * 3, COARSE = CX * CY * 3;
 
-export const slotCentre = s => [(s % 3 + .5) * PITCH_X, (Math.floor(s / 3) + .5) * PITCH_Y];
+export const slotCentre = (s, cols = COLS) => [(s % cols + .5) * PITCH_X, (Math.floor(s / cols) + .5) * PITCH_Y];
 
 // ---------- geometry ----------
 export const apply = (H, x, y) => {
@@ -235,7 +239,7 @@ function align(img, index, H, rounds) {
   let group = [];
   for (const r of rounds) {
     const page = warpPage(img, H), hits = [];
-    for (let s = 0; s < 9; s++) {
+    for (let s = 0; s < POCKETS; s++) {
       const top = rank(index, search(page, index, s, 'coarse', range(r.reach, r.step), r.scales));
       if (top[0].score > .4) hits.push({ s, ...top[0] });
     }
@@ -243,7 +247,7 @@ function align(img, index, H, rounds) {
     if (!group.length) return { H, group };
     const src = [], dst = [];
     for (const g of group) box(g.s, IDEAL).forEach((p, i) => { src.push(p); dst.push(apply(H, ...box(g.s, g.pose)[i])); });
-    const rows = new Set(group.map(g => Math.floor(g.s / 3))), cols = new Set(group.map(g => g.s % 3));
+    const rows = new Set(group.map(g => Math.floor(g.s / COLS))), cols = new Set(group.map(g => g.s % COLS));
     const next = group.length > 1 && fitMap(src, dst, group.length >= 5 && rows.size > 1 && cols.size > 1);
     if (next) H = next;
     else {
@@ -259,7 +263,7 @@ function align(img, index, H, rounds) {
 function findCards(img, index) {
   const int = integral(img.data, img.width, img.height), raw = new Float32Array(COARSE), q = new Float32Array(COARSE), hits = [];
   const side = Math.min(img.width, img.height);
-  for (let w = side * .15; w < side * .33; w *= 1.16) {
+  for (let w = side * (POCKETS > 9 ? .115 : .15); w < side * .33; w *= 1.16) {
     const h = w * CARD_H / CARD_W, st = w * .115;
     for (let y = -h * .1; y + h * .9 < img.height; y += st) for (let x = -w * .1; x + w * .9 < img.width; x += st) {
       cells(int, x, y, w, h, CX, CY, raw);
@@ -275,13 +279,13 @@ function findCards(img, index) {
   return keep;
 }
 
-// Placements of the 3x3 grid that best explain the cards found, best first.
+// Placements of the pocket grid that best explain the cards found, best first.
 function placeGrid(hits) {
   const out = [];
-  for (const a of hits.slice(0, 12)) for (let s = 0; s < 9; s++) {
+  for (const a of hits.slice(0, 12)) for (let s = 0; s < POCKETS; s++) {
     const k = a.w / CARD_W, [ax, ay] = slotCentre(s), src = [], dst = [];
     let total = 0;
-    for (let t = 0; t < 9; t++) {
+    for (let t = 0; t < POCKETS; t++) {
       const [bx, by] = slotCentre(t), x = a.x + (bx - ax) * k, y = a.y + (by - ay) * k, reach = (t === s ? .1 : .35) * a.w;
       const m = hits.filter(b => Math.hypot(b.x - x, b.y - y) < reach && Math.abs(Math.log(b.w / a.w)) < .3).sort((p, r) => r.score - p.score)[0];
       if (!m) continue;
@@ -308,7 +312,7 @@ const NEAR = [
 export const LIMITS = { sure: .6, margin: .1, inOrder: .5, orderMargin: .11, maybe: .4, bonus: .1, layers: 8 };
 
 // Which card belongs in the first pocket? Every recognised card votes with its score. Empty pockets
-// are see-through, so a card 9, 18, 27... places later is the matching pocket of a page further back,
+// are see-through, so a card one or more whole pages later (9, 18, 27... places) is the matching pocket of a page further back,
 // and supports the same answer at slightly less weight. Pages usually start at 1, 10, 19..., and
 // `next` is the page after the one scanned last. `sure` is false when another answer is nearly as good,
 // which happens when a set prints the same art under two numbers.
@@ -318,35 +322,37 @@ function findStart(ranked, next) {
   for (const o of new Set(votes.flatMap(v => [...v.keys()]))) {
     if (o < 0) continue;
     let total = 0;
-    for (const v of votes) for (let k = 0; k <= LIMITS.layers; k++) if (v.has(o + 9 * k)) { total += v.get(o + 9 * k) * (k ? .9 : 1); break; }
-    if (total > 1.7) found.push({ start: o, total: total + (o % 9 ? 0 : .3) + (o === next ? .5 : 0) });
+    for (const v of votes) for (let k = 0; k <= LIMITS.layers; k++) if (v.has(o + POCKETS * k)) { total += v.get(o + POCKETS * k) * (k ? .9 : 1); break; }
+    if (total > 1.7) found.push({ start: o, total: total + (o % POCKETS ? 0 : .3) + (o === next ? .5 : 0) });
   }
   found.sort((a, b) => b.total - a.total);
   return { start: found[0]?.start ?? null, sure: found.length < 2 || found[0].total - found[1].total > .4 };
 }
 
 // img: { data: RGBA, width, height }.
-// opts.map: known page position as a homography. opts.start: set position of the first pocket, if known.
+// opts.grid: [pockets across, pockets down]. opts.map: known page position as a homography. opts.start: set position of the first pocket, if known.
 // opts.next: the first pocket we would expect if pages are scanned in order.
 export function recognizePage(img, index, opts = {}) {
+  setGrid(opts.grid);
   const starts = opts.map ? [opts.map] : placeGrid(findCards(img, index)).map(g => g.H);
   if (!starts.length) starts.push(defaultMap(img.width, img.height));
   const look = H => {
     const page = warpPage(img, H);
-    const all = [...Array(9).keys()].map(s => rank(index, search(page, index, s, 'coarse', range(10, 10 / 3), [.94, 1, 1.06])));
+    const all = [...Array(POCKETS).keys()].map(s => rank(index, search(page, index, s, 'coarse', range(10, 10 / 3), [.94, 1, 1.06])));
     return { H, page, all, total: all.reduce((t, r) => t + Math.max(0, r[0].score - .4), 0) };
   };
   let best = null, view = null;
   for (const H of starts) {
     const a = align(img, index, H, NEAR), v = look(a.H);
     if (!view || v.total > view.total) { best = a; view = v; }
-    if (view.all.filter(r => r[0].score > .5).length >= 6) break;
+    if (view.all.filter(r => r[0].score > .5).length >= POCKETS * 2 / 3) break;
   }
   // A steep photo can lock on one row or column off. Slide the grid by a pocket and keep the better fit,
   // leaning towards a page that starts at 1, 10, 19...
-  const fit = v => { const { start } = findStart(v.all, opts.next); return v.total + (start !== null && start % 9 === 0 ? .4 : 0); };
+  const fit = v => { const { start } = findStart(v.all, opts.next); return v.total + (start !== null && start % POCKETS === 0 ? .4 : 0); };
+  const line = (n, f) => Array.from({ length: n }, (_, i) => f(i));
   if (!opts.map) for (let turn = 0; turn < 2; turn++) {
-    const weak = [[0, -1, [6, 7, 8]], [0, 1, [0, 1, 2]], [-1, 0, [2, 5, 8]], [1, 0, [0, 3, 6]]].filter(([, , line]) => line.filter(s => view.all[s][0].score < .65).length >= 2);
+    const weak = [[0, -1, line(COLS, i => (ROWS - 1) * COLS + i)], [0, 1, line(COLS, i => i)], [-1, 0, line(ROWS, i => i * COLS + COLS - 1)], [1, 0, line(ROWS, i => i * COLS)]].filter(([, , edge]) => edge.filter(s => view.all[s][0].score < .65).length >= edge.length - 1);
     const moved = weak.map(([i, j]) => {
       const H = view.H, x = i * PITCH_X, y = j * PITCH_Y, c = [0, 3, 6].map(o => H[o] * x + H[o + 1] * y + H[o + 2]);
       return look([H[0], H[1], c[0], H[3], H[4], c[1], H[6], H[7], c[2]].map(v => v / c[2]));
@@ -361,7 +367,7 @@ export function recognizePage(img, index, opts = {}) {
   const { start, sure } = opts.start != null ? { start: opts.start, sure: true } : findStart(ranked, opts.next);
   if (start !== null) ranked = ranked.map((r, s) => {
     // Compare this pocket's own card, and those directly behind it, at the position each fits best.
-    const line = new Set(Array.from({ length: LIMITS.layers + 1 }, (_, k) => start + s + 9 * k)), byCard = new Map(r.map(t => [t.card, t]));
+    const line = new Set(Array.from({ length: LIMITS.layers + 1 }, (_, k) => start + s + POCKETS * k)), byCard = new Map(r.map(t => [t.card, t]));
     for (const t of all[s]) if (line.has(t.card)) {
       const refs = [...index.card.keys()].filter(k => index.card[k] === t.card), [u] = around(s, refs, t.pose);
       if (!byCard.has(t.card) || byCard.get(t.card).score < u.score) byCard.set(t.card, u);
@@ -376,7 +382,7 @@ export function recognizePage(img, index, opts = {}) {
 
 // sure: record it. check: ask. behind: pocket is empty and shows a later page through it. empty: nothing there.
 function decide(r, want) {
-  const L = LIMITS, layer = c => want === null || c < want || (c - want) % 9 ? -1 : (c - want) / 9;
+  const L = LIMITS, layer = c => want === null || c < want || (c - want) % POCKETS ? -1 : (c - want) / POCKETS;
   const c = r.map(t => { const k = layer(t.card), ok = k >= 0 && k <= L.layers; return { ...t, k: ok ? k : -1, rank: t.score + (ok ? L.bonus - .02 * k : 0) }; }).sort((a, b) => b.rank - a.rank);
   const top = c[0], margin = top.rank - (c[1]?.rank ?? 0);
   const fits = top.k >= 0 && top.score >= L.inOrder && margin >= L.orderMargin;

@@ -66,27 +66,37 @@ async function refreshPrices(force) {
 }
 
 // ---------- scanning ----------
+// Binder page shape as [across, down], remembered per set. Scans made before this choice existed are 3 by 3.
+const LAYOUTS = [[3, 3], [4, 3]];
+let layout = LAYOUTS[0];
+const gridOf = s => s.grid || LAYOUTS[0], pockets = s => gridOf(s)[0] * gridOf(s)[1];
+function useLayout(g) {
+  layout = g;
+  for (const b of $('layout').children) b.classList.toggle('on', b.dataset.g === g.join());
+  $('guide').style.setProperty('--cols', g[0]); $('guide').style.setProperty('--ratio', (g[0] * 67) / (g[1] * 92));
+  $('guide').replaceChildren(...Array.from({ length: g[0] * g[1] }, () => el('i')));
+}
 const MAX = 1280;
 function shrink(src, w, h) {
   const k = Math.min(1, MAX / Math.max(w, h)), c = el('canvas', { width: Math.round(w * k), height: Math.round(h * k) });
   c.getContext('2d', { willReadFrequently: true }).drawImage(src, 0, 0, c.width, c.height);
   return c;
 }
-function recognize(canvas, start) {
+function recognize(canvas, start, grid = layout) {
   const img = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height), id = crypto.randomUUID();
-  return new Promise((ok, no) => { jobs.set(id, { ok, no }); worker.postMessage({ id, code: set.code, pixels: img.data.buffer, width: img.width, height: img.height, start, next: scans[0]?.start != null ? scans[0].start + 9 : 0 }, [img.data.buffer]); });
+  return new Promise((ok, no) => { jobs.set(id, { ok, no }); worker.postMessage({ id, code: set.code, pixels: img.data.buffer, width: img.width, height: img.height, grid, start, next: scans[0]?.start != null ? scans[0].start + pockets(scans[0]) : 0 }, [img.data.buffer]); });
 }
 const showBusy = () => { $('busy').textContent = waiting ? `Reading ${waiting} page${waiting > 1 ? 's' : ''}…` : ''; };
-async function scan(canvas) {
+async function scan(canvas, grid = layout) {
   const home = set.code;
   waiting++; showBusy();
   try {
-    const [r, photo] = await Promise.all([recognize(canvas), new Promise(ok => canvas.toBlob(ok, 'image/jpeg', .85))]);
+    const [r, photo] = await Promise.all([recognize(canvas, null, grid), new Promise(ok => canvas.toBlob(ok, 'image/jpeg', .85))]);
     if (set.code !== home) return toast('That page was dropped because the set changed. Scan it again.');
-    if (r.aligned < 2) return toast('No binder page found. Get all nine pockets in frame and try again.');
-    const s = { id: Date.now() + Math.random(), set: home, photo, map: r.map, start: r.start, startSure: r.startSure, slots: r.slots };
+    if (r.aligned < 2) return toast('No binder page found. Get every pocket in frame, check the page shape, and try again.');
+    const s = { id: Date.now() + Math.random(), set: home, photo, grid, map: r.map, start: r.start, startSure: r.startSure, slots: r.slots };
     for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p); }
-    const same = s.start == null || !s.startSure ? -1 : scans.findIndex(o => o.start === s.start);
+    const same = s.start == null || !s.startSure ? -1 : scans.findIndex(o => o.start === s.start && gridOf(o).join() === grid.join());
     if (same >= 0) { // Rescanned page: replace the old entry, but keep track of what it added.
       scans[same].slots.forEach((o, i) => {
         const x = s.slots[i];
@@ -101,12 +111,12 @@ async function scan(canvas) {
 }
 
 const num = p => p == null ? '?' : `#${set.cards[p]?.num ?? '?'}`;
-const title = s => s.start == null ? 'Page order unknown' : `${s.start % 9 ? '' : `Page ${s.start / 9 + 1}, `}${num(s.start)} to ${num(Math.min(s.start + 8, set.cards.length - 1))}`;
+const title = s => s.start == null ? 'Page order unknown' : `${s.start % pockets(s) ? '' : `Page ${s.start / pockets(s) + 1}, `}${num(s.start)} to ${num(Math.min(s.start + pockets(s) - 1, set.cards.length - 1))}`;
 function drawScans() {
   $('scans').replaceChildren(...scans.map(s => {
     const n = k => s.slots.filter(x => x.status === k).length, ask = n('check'), gone = n('empty') + n('behind');
     return el('button', { className: 'scan', onclick: () => review(s) },
-      el('span', { className: 'dots' }, ...s.slots.map(x => el('i', { className: x.status }))),
+      el('span', { className: 'dots', style: `--cols:${gridOf(s)[0]}` }, ...s.slots.map(x => el('i', { className: x.status }))),
       el('span', {}, el('b', { textContent: title(s) }), el('span', { textContent: `${n('sure')} cards, ${gone} missing` }), ask ? el('span', { className: 'ask', textContent: `, ${ask} to check` }) : null));
   }));
 }
@@ -124,7 +134,7 @@ const pic = c => c?.img ? el('img', { src: c.img, alt: '', loading: 'lazy' }) : 
 async function crops(s) {
   const bmp = await createImageBitmap(s.photo);
   return i => {
-    const [cx, cy] = slotCentre(i), p = s.slots[i].pose || { dx: 0, dy: 0, k: 1 }, w = CARD_W * p.k / 2, h = CARD_H * p.k / 2;
+    const [cx, cy] = slotCentre(i, gridOf(s)[0]), p = s.slots[i].pose || { dx: 0, dy: 0, k: 1 }, w = CARD_W * p.k / 2, h = CARD_H * p.k / 2;
     const q = [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => apply(s.map, cx + p.dx + x, cy + p.dy + y));
     const xs = q.map(v => v[0]), ys = q.map(v => v[1]), x = Math.min(...xs), y = Math.min(...ys);
     const c = el('canvas', { width: 252, height: 352 });
@@ -147,13 +157,13 @@ async function review(s) {
     if (at < 0) return toast('There is no card with that number in this set.');
     toast('Reading the page again…');
     try {
-      const b = await createImageBitmap(s.photo), r = await recognize(shrink(b, b.width, b.height), at);
-      for (let i = 0; i < 9; i++) { const next = r.slots[i], p = next.status === 'sure' ? next.card : null; next.added = s.slots[i].added; next.card = next.status === 'check' ? next.card : null; if (next.status !== 'check') await record(next, p); }
+      const b = await createImageBitmap(s.photo), r = await recognize(shrink(b, b.width, b.height), at, gridOf(s));
+      for (let i = 0; i < r.slots.length; i++) { const next = r.slots[i], p = next.status === 'sure' ? next.card : null; next.added = s.slots[i].added; next.card = next.status === 'check' ? next.card : null; if (next.status !== 'check') await record(next, p); }
       Object.assign(s, { slots: r.slots, start: at, startSure: true, map: r.map });
       await db.put('scans', s); drawScans(); review(s);
     } catch (e) { toast(e.message); }
   };
-  show(title(s), null, s.startSure ? null : el('p', { className: 'note', textContent: 'This page could sit in more than one place in the set. Enter the number of its first card below, then tap Reread.' }), el('div', { className: 'grid9' }, ...tiles),
+  show(title(s), null, s.startSure ? null : el('p', { className: 'note', textContent: 'This page could sit in more than one place in the set. Enter the number of its first card below, then tap Reread.' }), el('div', { className: 'pockets', style: `--cols:${gridOf(s)[0]}` }, ...tiles),
     el('div', { className: 'row' }, el('label', {}, 'First card number', from), el('button', { textContent: 'Reread', onclick: redo })),
     el('div', { className: 'row' }, el('button', { textContent: 'Remove from list', onclick: async () => { scans = scans.filter(o => o !== s); await db.del('scans', s.id); drawScans(); dlg.close(); toast('Removed from the list. Your cards are unchanged.'); } })));
 }
@@ -237,7 +247,7 @@ function placesIn(list, cards) {
   const m = new Map();
   for (const s of [...list].sort((a, b) => a.id - b.id)) s.slots.forEach((x, i) => {
     if (x.status !== 'sure' || x.card == null || !cards[x.card]) return;
-    const page = s.start == null ? '' : s.start % 9 ? `Page starting at #${cards[s.start].num}, ` : `Page ${s.start / 9 + 1}, `;
+    const page = s.start == null ? '' : s.start % pockets(s) ? `Page starting at #${cards[s.start].num}, ` : `Page ${s.start / pockets(s) + 1}, `;
     m.set(cards[x.card].id, `${page}${page ? 'pocket' : 'Pocket'} ${i + 1}`);
   });
   return m;
@@ -342,9 +352,10 @@ async function pickSet(s) {
 async function useSet(full) {
   set = full; localStorage.set = full.code; prices = read('prices:' + full.code); lowest = read('lowest:' + full.code);
   worker.postMessage({ code: full.code, entries: full.entries });
+  const shape = read('grid:' + full.code)?.join(); useLayout(LAYOUTS.find(g => g.join() === shape) || LAYOUTS[0]);
   scans = (await db.all('scans')).filter(s => s.set === full.code).sort((a, b) => b.id - a.id);
   $('setBtn').textContent = full.name; $('pick').disabled = false;
-  if (!stream) { $('camText').textContent = 'Fit all nine pockets in the frame. Hold the phone flat above the page, and tilt slightly if you see glare.'; $('camStart').hidden = false; }
+  if (!stream) { $('camText').textContent = 'Fit the whole page in the frame. Hold the phone flat above the page, and tilt slightly if you see glare.'; $('camStart').hidden = false; }
   drawScans(); drawCards(); refreshPrices();
 }
 
@@ -362,10 +373,13 @@ const stopCamera = () => { stream?.getTracks().forEach(t => t.stop()); stream = 
 document.addEventListener('visibilitychange', () => { if (document.hidden && stream) stopCamera(); });
 
 $('camStart').onclick = startCamera;
+$('layout').onclick = e => { const g = LAYOUTS.find(g => g.join() === e.target.dataset.g); if (g) { useLayout(g); if (set) save('grid:' + set.code, g); } };
+useLayout(layout);
 $('shoot').onclick = () => { const v = $('video'); if (!v.videoWidth) return; v.classList.remove('flash'); void v.offsetWidth; v.classList.add('flash'); scan(shrink(v, v.videoWidth, v.videoHeight)); };
 $('pick').onclick = () => $('file').click();
 $('file').onchange = async () => {
-  for (const f of [...$('file').files]) { try { const b = await createImageBitmap(f); scan(shrink(b, b.width, b.height)); } catch { toast(`Could not open ${f.name}.`); } }
+  const grid = layout;
+  for (const f of [...$('file').files]) { try { const b = await createImageBitmap(f); scan(shrink(b, b.width, b.height), grid); } catch { toast(`Could not open ${f.name}.`); } }
   $('file').value = '';
 };
 $('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; $('reprice').onclick = async () => { if (!set) return; await refreshPrices(true); if (everything) refreshOthers(true); };

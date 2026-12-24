@@ -2,6 +2,7 @@ import * as db from './store.js';
 import { listSets, downloadSet, fetchPrices, fetchRate, fetchLowest, fetchBoxes, fetchLists, goodLists } from './scryfall.js';
 import { lookUp, lookUpBox, lookUpDeck, boxName, searchUrl, slug } from './facetoface.js';
 import { collectionSheet } from './xlsx.js';
+import { collectionPage } from './page.js';
 import { SHOPS, FACE_TO_FACE, delivered, readShop, bySet, indexSets, matchShop, deckTitle } from './boxshops.js';
 import { apply, slotCentre, CARD_W, CARD_H } from './recognize.js';
 
@@ -155,7 +156,7 @@ const pic = c => c?.img ? el('img', { src: c.img, alt: '', loading: 'lazy' }) : 
 // Cuts single pockets out of a page photo and straightens them. The page's map is in pixels of the copy that was read.
 async function crops(s) {
   const bmp = await createImageBitmap(s.photo), big = Math.max(1, Math.max(bmp.width, bmp.height) / MAX);
-  return (i, W = 252) => {
+  const cut = (i, W = 252) => {
     const H = W * CARD_H / CARD_W, [cx, cy] = slotCentre(i, gridOf(s)[0]), p = s.slots[i].pose || { dx: 0, dy: 0, k: 1 }, w = CARD_W * p.k / 2, h = CARD_H * p.k / 2;
     const [a, b, d, e] = [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => apply(s.map, cx + p.dx + x, cy + p.dy + y).map(v => v * big));
     // One card is small enough to treat as a parallelogram: how far one pixel to the right, and one down, move in the photo.
@@ -166,6 +167,8 @@ async function crops(s) {
     g.drawImage(bmp, 0, 0);
     return c;
   };
+  cut.done = () => bmp.close();
+  return cut;
 }
 
 async function review(s) {
@@ -497,23 +500,12 @@ function photo({ s, i }) {
   crops(s).then(cut => b.firstChild.replaceWith(cut(i, 504)), () => { b.disabled = true; b.lastChild.textContent = 'This photo could not be opened.'; });
   return b;
 }
-// One card: your photo of it and the official picture, how many you own, and the shops. `linked`: opened from outside the list.
-function openCard(c, place, linked) {
-  const o = owned.get(c.id), named = everything || linked;
-  show(`#${c.num} ${c.name}`, null, named || place ? el('p', { className: 'note', textContent: [named && homeOf(c).name, place?.text].filter(Boolean).join('. ') }) : null,
+// One card: your photo of it and the official picture, how many you own, and the shops.
+function openCard(c, place) {
+  const o = owned.get(c.id);
+  show(`#${c.num} ${c.name}`, null, everything || place ? el('p', { className: 'note', textContent: [everything && homeOf(c).name, place?.text].filter(Boolean).join('. ') }) : null,
     ...(place ? [el('div', { className: 'pair both' }, photo(place), el('div', { className: 'tile' }, pic(c), el('b', { textContent: 'Official picture' }))), counts(c)] : [el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(c)), counts(c))]),
     o && !place ? el('p', { className: 'note', textContent: 'No photo of yours yet. Scan the page it is on to see it here.' }) : null, tcgplayer(c), store(c), games401(c));
-  if (linked && place) dlg.querySelector('.both button').click(); // whoever follows a link wants to see the photo
-}
-// A link in the spreadsheet, #card=<Scryfall id>, opens that card. The photo is only on the phone it was taken with.
-async function openLinked() {
-  const id = /^#card=([\w-]+)$/.exec(location.hash)?.[1];
-  if (!id) return;
-  history.replaceState(null, '', location.pathname + location.search); // so that the same link works again
-  await loadLibrary();
-  const c = library.home.get(id)?.cards.find(c => c.id === id);
-  if (!c || !total(c)) return toast('That card is not in the collection on this device. Open the link on the phone you scanned it with.');
-  openCard(c, library.places.get(id), true);
 }
 function tile(c, place) {
   const o = owned.get(c.id), from = homeOf(c);
@@ -550,30 +542,61 @@ function download(blob, name) {
   const a = el('a', { href: URL.createObjectURL(blob), download: name });
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
-// Everything you own as a spreadsheet, with prices no more than a day old where they can be had. The .xlsx format is also what
-// Google Sheets opens: it has no file format of its own.
-async function exportExcel() {
+const day = t => new Date(t).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' }), today = () => new Date().toLocaleDateString('en-CA');
+// Everything you own, set by set, with prices no more than a day old where they can be had. Regular and foil copies are apart.
+async function inventory() {
+  if (set) await Promise.race([Promise.all([refreshPrices(), refreshOthers()]), new Promise(ok => setTimeout(ok, 3e4))]);
   await loadLibrary();
-  if (!library.sets.length) return toast('Nothing to export yet. Scan a page first.');
-  const button = $('xlsx'), day = t => new Date(t).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' });
-  const label = [...button.childNodes];
-  button.disabled = true; button.textContent = 'Preparing\u2026';
-  try {
-    if (set) await Promise.race([Promise.all([refreshPrices(), refreshOthers()]), new Promise(ok => setTimeout(ok, 3e4))]);
-    await loadLibrary();
-    const sets = library.sets.map(s => ({ name: s.name, cards: s.cards.flatMap(c => {
-      const o = owned.get(c.id) || { n: 0, f: 0 };
-      return [[o.n, false], [o.f, true]].filter(([count]) => count).map(([count, foil]) => ({ num: c.num, name: front(c) + (foil ? ' (foil)' : ''), count, each: each(c, foil) }));
-    }) })), dates = library.sets.map(s => readPrices('prices:' + s.code)?.at).filter(Boolean);
-    const worthNote = rate && dates.length ? `Worth is TCGplayer\u2019s market price on ${day(Math.min(...dates))}, in Canadian dollars at $1 US = $${rate.cad.toFixed(4)}. It is a guide, not an offer to buy.` : 'Prices could not be loaded, so this file has none.';
-    const file = `My Magic collection ${new Date().toLocaleDateString('en-CA')}.xlsx`;
-    download(collectionSheet(sets, `My whole collection, ${day(Date.now())}`, `Tap the + beside a set to drop down its cards. ${worthNote} Change a number under \u201cI own\u201d and the totals follow.`), file);
-    show('Spreadsheet saved', null, el('p', { textContent: `Look for \u201c${file}\u201d in your Downloads. It opens in Google Sheets, so you do not need Excel. Tap the + beside a set to drop down its cards.` }),
-      el('h3', { textContent: 'On your phone' }), el('p', { textContent: 'You need the free Google Sheets app, so install it first if you do not have it. Then tap the file in your Downloads. If you are asked, choose Sheets.' }),
-      el('h3', { textContent: 'On a computer' }), el('ol', {}, el('li', { textContent: 'On your phone, open the Google Drive app, tap New (+), then Upload, and pick the file.' }), el('li', { textContent: 'On the computer, go to drive.google.com and double-click the file. It opens in your browser.' })),
-      link('https://drive.google.com/drive/my-drive', 'Open Google Drive'));
-  } catch { toast('The spreadsheet could not be made. Try again.'); } finally { button.disabled = false; button.replaceChildren(...label); }
+  const sets = library.sets.map(s => ({ name: s.name, cards: s.cards.flatMap(c => {
+    const o = owned.get(c.id) || { n: 0, f: 0 };
+    return [[o.n, false], [o.f, true]].filter(([count]) => count).map(([count, foil]) => ({ id: c.id, num: c.num, name: front(c), foil, count, each: each(c, foil), official: c.img }));
+  }) })), dates = library.sets.map(s => readPrices('prices:' + s.code)?.at).filter(Boolean);
+  return { sets, worth: rate && dates.length ? `Worth is TCGplayer\u2019s market price on ${day(Math.min(...dates))}, in Canadian dollars at $1 US = $${rate.cad.toFixed(4)}. It is a guide, not an offer to buy.` : 'Prices could not be loaded, so none are shown.' };
 }
+// A slow job behind a button, which says how far it is.
+async function busily(button, job) {
+  await loadLibrary();
+  if (!library.sets.length) return toast('Nothing here yet. Scan a page first.');
+  const label = [...button.childNodes], say = t => { button.textContent = t; };
+  button.disabled = true; say('Preparing\u2026');
+  try { await job(say); } catch { toast('That did not work. Try again.'); } finally { button.disabled = false; button.replaceChildren(...label); }
+}
+
+// A spreadsheet. The .xlsx format is also what Google Sheets opens: it has no file format of its own.
+const exportExcel = () => busily($('xlsx'), async () => {
+  const { sets, worth } = await inventory(), file = `My Magic collection ${today()}.xlsx`;
+  for (const c of sets.flatMap(s => s.cards)) if (c.foil) c.name += ' (foil)';
+  download(collectionSheet(sets, `My whole collection, ${day(Date.now())}`, `Tap the + beside a set to drop down its cards. ${worth} Change a number under \u201cI own\u201d and the totals follow.`), file);
+  show('Spreadsheet saved', null, el('p', { textContent: `Look for \u201c${file}\u201d in your Downloads. It opens in Google Sheets, so you do not need Excel. Tap the + beside a set to drop down its cards.` }),
+    el('h3', { textContent: 'On your phone' }), el('p', { textContent: 'You need the free Google Sheets app, so install it first if you do not have it. Then tap the file in your Downloads. If you are asked, choose Sheets.' }),
+    el('h3', { textContent: 'On a computer' }), el('ol', {}, el('li', { textContent: 'On your phone, open the Google Drive app, tap New (+), then Upload, and pick the file.' }), el('li', { textContent: 'On the computer, go to drive.google.com and double-click the file. It opens in your browser.' })),
+    link('https://drive.google.com/drive/my-drive', 'Open Google Drive'));
+});
+
+// Your own photo of each card, small enough to send. Page photos are large, so only one is open at a time.
+async function myPhotos(say) {
+  const out = new Map(), pages = new Map();
+  for (const [id, { s, i }] of library.places) if (owned.has(id)) pages.set(s, [...pages.get(s) || [], [id, i]]);
+  const many = [...pages.values()].flat().length, W = many > 1500 ? 189 : 252; // about 13 KB each, so 5 MB for 400 cards
+  const type = el('canvas', { width: 1, height: 1 }).toDataURL('image/webp').startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg'; // iPhones cannot write WebP
+  let n = 0;
+  for (const [s, list] of pages) {
+    say(`Photos, page ${++n} of ${pages.size}\u2026`); await new Promise(ok => setTimeout(ok)); // so that this can be seen
+    try { const cut = await crops(s); for (const [id, i] of list) out.set(id, cut(i, W).toDataURL(type, .65)); cut.done(); } catch { /* the official picture stands in */ }
+  }
+  return out;
+}
+// A web page for friends: your sets, and under each card your own photo of it.
+const exportPage = () => busily($('page'), async say => {
+  const { sets, worth } = await inventory(), photos = await myPhotos(say), all = sets.flatMap(s => s.cards);
+  for (const c of all) { c.worth = c.each == null ? null : Math.round(c.count * c.each * 100) / 100; c.photo = photos.get(c.id); c.official &&= c.official.replace('/small/', '/normal/'); }
+  const page = collectionPage({ sets, date: day(Date.now()), note: worth, money }), file = new File([page], `My Magic collection ${today()}.html`, { type: 'text/html' }), address = URL.createObjectURL(page);
+  const without = new Set(all.filter(c => !c.photo).map(c => c.id)).size, send = { files: [file], title: 'My Magic collection' }, save = () => { download(file, file.name); toast('Saving the page to Downloads.'); };
+  show('Your collection page', null, el('p', { className: 'note', textContent: `This is what friends will see. It opens in any browser, without this app or an account.${without ? ` ${without} of your cards ${without === 1 ? 'has' : 'have'} no photo yet, so the official picture is shown.` : ''}` }),
+    el('iframe', { src: address, title: 'Your collection page', className: 'preview' }),
+    el('div', { className: 'row' }, navigator.canShare?.(send) ? el('button', { className: 'primary', textContent: 'Send to friends', onclick: () => navigator.share(send).catch(e => { if (e.name !== 'AbortError') save(); }) }) : null, el('button', { textContent: `Save (${(file.size / 1048576).toFixed(1)} MB)`, onclick: save })));
+  dlg.addEventListener('close', () => URL.revokeObjectURL(address), { once: true });
+});
 async function exportCsv() {
   const sets = new Map((await db.all('sets')).map(s => [s.code, s])), rows = [['Name', 'Set code', 'Set name', 'Collector number', 'Foil', 'Quantity', 'Scryfall ID', 'Price each (CAD)']];
   for (const s of sets.values()) { const p = readPrices('prices:' + s.code), at = (c, k) => cad(p?.usd[c.id]?.[k])?.toFixed(2) ?? ''; for (const c of s.cards) { const o = owned.get(c.id); if (o?.n) rows.push([c.name, s.code.toUpperCase(), s.name, c.num, 'normal', o.n, c.id, at(c, 0)]); if (o?.f) rows.push([c.name, s.code.toUpperCase(), s.name, c.num, 'foil', o.f, c.id, at(c, 1)]); } }
@@ -647,7 +670,7 @@ $('file').onchange = async () => {
   for (const f of [...$('file').files]) { try { const b = await createImageBitmap(f); await take(b, b.width, b.height, grid); b.close(); } catch { toast(`Could not open ${f.name}.`); } }
   $('file').value = '';
 };
-$('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; if ($('xlsx')) $('xlsx').onclick = exportExcel; $('reprice').onclick = async () => { if (!set) return; await refreshPrices(true); if (everything) refreshOthers(true); };
+$('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; if ($('xlsx')) $('xlsx').onclick = exportExcel; if ($('page')) $('page').onclick = exportPage; $('reprice').onclick = async () => { if (!set) return; await refreshPrices(true); if (everything) refreshOthers(true); };
 $('scope').onclick = e => { if (e.target.dataset.s) showEverything(e.target.dataset.s === 'all'); }; $('find').oninput = drawCards;
 document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
   document.querySelectorAll('nav button').forEach(o => o.classList.toggle('on', o === b));
@@ -662,6 +685,5 @@ $('filter').onclick = e => { if (!e.target.dataset.f) return; filter = e.target.
   navigator.storage?.persist?.();
   const last = localStorage.set && await db.get('sets', localStorage.set);
   last ? await useSet(last) : chooseSet();
-  openLinked(); addEventListener('hashchange', openLinked);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

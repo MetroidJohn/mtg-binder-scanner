@@ -352,7 +352,7 @@ function askFaceToFace(g, name, deck, usd) {
 }
 
 function shopRow(o, best) {
-  const small = [o.shop.city, o.text, o.lang && `${o.lang} cards`, o.note, o.shop.unconfirmed && 'check that they deliver to Ontario', o.old && `price from ${ago(o.at)}`].filter(Boolean).join(', ');
+  const small = [o.shop.city, o.text, o.lang && `${o.lang} cards`, o.note, o.old && `price from ${ago(o.at)}`].filter(Boolean).join(', ');
   return el('a', { href: o.url, target: '_blank', rel: 'noopener', className: `shop${best ? ' pick' : ''}` }, el('span', {}, el('b', { textContent: o.shop.name }), el('small', { textContent: small })),
     el('span', { className: 'amount' }, best ? el('em', { textContent: 'cheapest \u2192 ' }) : null, money(o.price)));
 }
@@ -366,7 +366,7 @@ function boxCard(g, [id, name, , usd]) {
   // Once a set is out, a pre-order is not "in stock": it is listed last and never called the cheapest.
   const released = g.date <= new Date().toISOString().slice(0, 10), later = o => released && /pre-order/.test(o.note);
   const all = offers.map(o => ({ ...o, ...delivered(o.shop, o.price) })).sort((a, b) => !!a.old - !!b.old || later(a) - later(b) || a.total - b.total);
-  const here = all.filter(o => o.stock), out = all.filter(o => !o.stock), best = here.find(o => !o.lang && !o.shop.unconfirmed && !o.old && !later(o));
+  const here = all.filter(o => o.stock), out = all.filter(o => !o.stock), best = here.find(o => !o.lang && !o.old && !later(o));
   const q = encodeURIComponent(`Magic ${deck ? `${g.set} Commander deck ${deck.deck}` : title.replace(' - ', ' ')}`), compare = comparePage(g), away = (url, text) => el('a', { href: url, target: '_blank', rel: 'noopener', textContent: text });
   return el('section', { className: 'box' }, el('h3', { textContent: deck ? deck.text : title.split(' - ').slice(1).join(' - ') || title }),
     ...here.map(o => shopRow(o, o === best)),

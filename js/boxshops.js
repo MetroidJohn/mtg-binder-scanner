@@ -18,7 +18,7 @@ export const SHOPS = [
   { name: 'La Pioche', city: 'Québec City', site: 'https://boutiquelapioche.com', lists: ['magic-the-gathering-produits-scelles'], free: 150, fee: 16.99 },
   { name: 'Le Coin du Jeu', city: 'Quebec', site: 'https://www.lecoindujeu.ca', lists: ['booster-boxes-and-bundles', 'commander-decks'], free: 150, fee: 20 },
   { name: 'House of Cards', city: '', site: 'https://houseofcards.ca', lists: ['booster-boxes', 'bundles', 'commander-preconstructed-decks'] },
-  { name: 'La Boîte Mystère', city: 'Laval', site: 'https://laboitemystere.com', lists: ['mtg-booster-box', 'mtg-pre-order', 'magic-single', 'mtg-commander-decks'], free: 450, unconfirmed: true },
+  { name: 'La Boîte Mystère', city: 'Laval', site: 'https://laboitemystere.com', lists: ['mtg-booster-box', 'mtg-pre-order', 'magic-single', 'mtg-commander-decks'], free: 450 }, // its site does not name provinces; a customer confirmed Ontario
 ];
 export const FACE_TO_FACE = { name: 'Face to Face', city: 'Toronto, Montreal', free: 200 };
 

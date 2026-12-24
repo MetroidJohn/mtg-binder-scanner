@@ -186,12 +186,19 @@ function counts(c) {
 const CONDITIONS = { NM: 'Near mint', PL: 'Played' };
 const link = (href, ...kids) => el('a', { href, target: '_blank', rel: 'noopener', className: 'offer' }, ...kids);
 const section = (...kids) => el('section', { className: 'store' }, ...kids);
+// Prices you can buy at carry their finish and Canadian amount, so the cheapest can be pointed out.
+const buyable = (node, foil, amount) => { if (amount != null) { node.dataset.buy = foil ? 'foil' : 'regular'; node.dataset.cad = amount; } return node; };
+function markCheapest(root, foil) {
+  const all = [...root?.querySelectorAll(`[data-buy="${foil ? 'foil' : 'regular'}"]`) ?? []], cents = e => Math.round(e.dataset.cad * 100);
+  const min = Math.min(...all.map(cents));
+  all.forEach(e => e.classList.toggle('best', all.length > 1 && cents(e) === min));
+}
 function tcgplayer(c) {
   const [n, f, id] = prices?.usd[c.id] || [];
   const both = v => `${rate ? `${money(cad(v))} ` : ''}(US$${v.toFixed(2)})`, low = lowest?.usd[id] || [];
-  const line = (name, market, cheapest) => market == null && cheapest == null ? [] : [el('b', { textContent: name }),
-    ...(cheapest == null ? [] : [el('span', { className: 'in', textContent: `Lowest ${both(cheapest)}` })]), ...(market == null ? [] : [el('span', { textContent: `Market ${both(market)}` })])];
-  const lines = [...line('Regular', n, low[0]), ...line('Foil', f, low[1])];
+  const line = (name, foil, market, cheapest) => market == null && cheapest == null ? [] : [el('b', { textContent: name }),
+    ...(cheapest == null ? [] : [buyable(el('span', { className: 'in', textContent: `Lowest ${both(cheapest)}` }), foil, cad(cheapest))]), ...(market == null ? [] : [el('span', { textContent: `Market ${both(market)}` })])];
+  const lines = [...line('Regular', false, n, low[0]), ...line('Foil', true, f, low[1])];
   return section(el('h3', { textContent: 'TCGplayer' }),
     link(id ? `https://www.tcgplayer.com/product/${id}` : `https://www.tcgplayer.com/search/magic/product?q=${encodeURIComponent(c.name)}`, ...(lines.length ? lines : [el('span', { textContent: 'No price' })])),
     low.some(v => v != null) ? el('p', { className: 'note', textContent: 'Lowest is roughly the cheapest listing, whatever its condition, before shipping. Updated daily.' }) : null);
@@ -204,9 +211,10 @@ function store(c) {
     const name = foil ? 'Foil' : 'Regular', row = el('div', {}, el('p', { className: 'note', textContent: `${name}: checking the store…` }));
     box.append(row);
     lookUp(c, set.name, foil).then(p => row.replaceChildren(p
-      ? link(p.url, el('b', { textContent: name }), ...p.offers.map(o => el('span', { className: o.stock ? 'in' : 'out', textContent: `${CONDITIONS[o.condition] || o.condition} ${money(o.price)}, ${o.stock ? 'in stock' : 'sold out'}` })))
+      ? link(p.url, el('b', { textContent: name }), ...p.offers.map(o => buyable(el('span', { className: o.stock ? 'in' : 'out', textContent: `${CONDITIONS[o.condition] || o.condition} ${money(o.price)}, ${o.stock ? 'in stock' : 'sold out'}` }), foil, o.stock ? o.price : null)))
       : el('p', { className: 'note', textContent: `${name}: no exact match found. Try the search below.` })),
-    () => row.replaceChildren(el('p', { className: 'note', textContent: `${name}: could not reach the store.` })));
+    () => row.replaceChildren(el('p', { className: 'note', textContent: `${name}: could not reach the store.` })))
+      .then(() => markCheapest(box.parentElement, foil));
   }
   box.append(link(searchUrl(c, set.name), 'Search the store for this card'));
   return box;

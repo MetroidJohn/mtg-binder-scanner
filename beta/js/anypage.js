@@ -1,6 +1,7 @@
 // Reads a page without being told what set it is from: finds its pockets, and looks up what is in each among all cards there are.
 import * as R from './recognize.js';
 import { findPockets } from './pockets.js';
+import { findSingle } from './single.js';
 import { refineByEdges } from './edges.js';
 import { searchPage } from './search.js';
 import { bySet } from './byset.js';
@@ -28,10 +29,10 @@ export function brighten({ data: d, width: w, height: h }) {
   return { data: out, width: w, height: h };
 }
 
-// A single card fills most of the photo, but findPockets knows cards the size they have on a page of nine. So it looks at a small copy
-// with room around it, in which the photo's edges go on.
+// The page finder knows cards the size they have on a page of nine, but a single one fills most of the photo. So here it looks at a small
+// copy with room around it, in which the photo's edges go on.
 const SMALLER = 3;
-export function findSingle({ data: d, width: w, height: h }, kinds) {
+export function findSmall({ data: d, width: w, height: h }, kinds) {
   const small = new Uint8ClampedArray(d.length).fill(255), cx = w / 2, cy = h / 2, near = (v, c, n) => Math.min(n - 1, Math.max(0, Math.round((v - c) * SMALLER + c)));
   for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++, o += 4) for (let c = 0; c < 3; c++) {
     let t = 0;
@@ -42,18 +43,33 @@ export function findSingle({ data: d, width: w, height: h }, kinds) {
   return { ...f, other: null, map: [SMALLER * a + X * j, SMALLER * b + X * k, SMALLER * c + X * l, SMALLER * e + Y * j, SMALLER * g + Y * k, SMALLER * i + Y * l, j, k, l] };
 }
 
-// img: { data: RGBA, width, height }. kinds: as readKinds of pockets.js gives them. grid: [pockets across, down]. lib: the open library.
+// img: { data: RGBA, width, height }. kinds: as readKinds of pockets.js gives them, and `card` in it, as readFinder of single.js does. grid: [pockets across, down]. lib: the open library.
 // Returns { map, slots }: a map from page mm to photo pixels, and an entry per pocket as searchPage of search.js gives them.
 export function readPage(img, kinds, grid, lib) {
-  const single = grid[0] * grid[1] === 1, find = img => single ? findSingle(img, kinds) : findPockets(img, kinds, grid), page = firstLook(img, find(img), grid, lib), enough = single ? 1 : 2;
+  if (grid[0] * grid[1] === 1) return readSingle(img, kinds, lib);
+  const page = firstLook(img, findPockets(img, kinds, grid), grid, lib);
   // Hardly any card known: perhaps the photo is on its side, or upside down.
-  if (sure(page.slots) < enough) for (const quarters of [3, 1, 2]) {
-    const other = turned(img, quarters), found = find(other);
+  if (sure(page.slots) < 2) for (const quarters of [3, 1, 2]) {
+    const other = turned(img, quarters), found = findPockets(other, kinds, grid);
     if (found.score < .5) continue; // no cards to be seen that way either
     const { map, starts, slots } = firstLook(other, found, grid, lib);
-    if (sure(slots) >= enough) return closerLook(img, { map: unturned(map, quarters, img), starts, slots }, grid, lib);
+    if (sure(slots) >= 2) return closerLook(img, { map: unturned(map, quarters, img), starts, slots }, grid, lib);
   }
   return closerLook(img, page, grid, lib);
+}
+// A single card can lie any way round. single.js mostly finds that out by itself; if the card is not known then, it gets to see the photo
+// turned, and last the page finder has a try.
+function readSingle(img, kinds, lib) {
+  let best = null;
+  const look = (photo, map, quarters = 0) => {
+    if (!map) return false;
+    const [x] = searchPage(photo, map, [1, 1], lib);
+    if (!best || x.status === 'sure' || x.score > best.slots[0].score) best = { map: quarters ? unturned(map, quarters, img) : map, starts: [], slots: [x] };
+    return x.status === 'sure';
+  };
+  for (const quarters of [0, 3, 1, 2]) { const photo = quarters ? turned(img, quarters) : img; if (look(photo, findSingle(photo, kinds.card).map, quarters)) return best; }
+  if (look(img, findSmall(img, kinds).map)) return best;
+  return closerLook(img, best, [1, 1], lib);
 }
 const sure = l => l.filter(x => x.status === 'sure').length;
 

@@ -1,9 +1,11 @@
 // Reads pages off the main thread: with the cards of one set, with the library of all cards, or both.
 import { buildIndex, recognizePage, cornersToMap } from './recognize.js';
 import { readKinds } from './pockets.js';
+import { readFinder } from './single.js';
 import { readPage } from './anypage.js';
 import { openLibrary, searchPage, printsOf, byName } from './search.js';
 import { libraryFile } from './catalog.js';
+import { whichPrint } from './which.js';
 let index = null, code = null, lib = null, kinds = null; // kinds: what pockets.js knows of what cards look like
 
 // A printing as the app wants it (see anyset.js).
@@ -39,15 +41,26 @@ function read(m) {
   return r;
 }
 
+// Which of several printings with the same picture is in a pocket? photo: the sharp one that is kept. map: onto its copy of 1280 pixels.
+// pockets: [{ slot, pose, pictures: official pictures of the printings }]. Returns for each { best, sure }: the number of the likeliest, or -1 if
+// nothing speaks for any.
+const pixels = async blob => { const b = await createImageBitmap(blob), g = new OffscreenCanvas(b.width, b.height).getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0); return g.getImageData(0, 0, b.width, b.height); };
+async function tell({ photo, map, cols, pockets }) {
+  const img = await pixels(photo), k = Math.max(1, Math.max(img.width, img.height) / 1280), H = map.map((v, i) => i < 6 ? v * k : v), out = [];
+  for (const { slot, pose, pictures } of pockets) { const { best, sure, lead } = whichPrint(img, H, slot, await Promise.all(pictures.map(pixels)), { cols, pose }); out.push({ best: lead > 0 ? best : -1, sure }); }
+  return out;
+}
+
 const front = s => s.split(' // ')[0];
 async function answer(m) {
   if (m.entries) { index = buildIndex(m.entries); code = m.code; return; }
   try {
     let result;
     if (m.library) {
-      kinds ||= readKinds(await (await fetch(new URL('./pockets.bin', import.meta.url))).arrayBuffer());
+      kinds ||= await Promise.all(['pockets', 'single'].map(async f => (await fetch(new URL(`./${f}.bin`, import.meta.url))).arrayBuffer())).then(([page, card]) => Object.assign(readKinds(page), { card: readFinder(card) }));
       lib = await openLibrary(libraryFile); result = Object.keys(lib.sets).length;
     }
+    else if (m.tell) result = await tell(m.tell);
     else if (m.find != null) result = lib ? byName(lib, m.find, 30).map(shown) : [];
     else if (m.versions) { // every printing of the same card, those that look the same first
       const same = lib ? byName(lib, front(m.name), 400).filter(p => front(p.name) === front(m.name)) : [], look = same.find(p => p.id === m.versions)?.look;

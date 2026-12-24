@@ -65,7 +65,9 @@ To know a card without being told its set, the phone needs something to compare 
 1. `js/pockets.js` finds the pockets with two small neural nets (`js/pockets.bin`), trained on drawn pages, that know what any Magic card looks like. `js/edges.js` lays the page straight along the edges of its cards.
 2. `js/search.js` compares each pocket with all 66,000 different pictures: first roughly, by colours, then the 300 likeliest piece by piece, so that glare, a shadow or a finger only costs the pieces it covers.
 3. `js/anypage.js` gives pockets that are still unclear another look, also in a brightened copy of the photo, and `js/byset.js` compares them with all cards of the set the page seems to be from.
-4. `js/anyset.js` picks the set where a picture was printed in several: the one that the rest of the page is from, else one you already have cards of, else the newest. Tap a card to change it.
+4. `js/anyset.js` picks the set where a picture was printed in several: the one that the rest of the page is from, else one you already have cards of, else the newest. Then `js/which.js` compares the photo with the official pictures of those printings, mostly the set symbol and the line at the bottom, and corrects it. Tap a card to change it.
+
+Single cards are found by nets of their own, `js/single.js` with `js/single.bin`, whichever way round the card lies.
 
 ## Running it
 

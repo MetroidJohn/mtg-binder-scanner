@@ -13,7 +13,8 @@ export const ANY = 'any';
 // show either: then the card that belongs in the pocket, if that is known, else the regular one.
 // pockets: [{ status, prints, expected }], where `prints` are the printings that look like this, likeliest first, or none, and `expected`
 // is the id of the card that belongs there.
-// Returns for each pocket null or { card, others }: `others` says how many more sets it could just as well be from.
+// Returns for each pocket null or { card, others, among }: `others` says how many more sets it could just as well be from, and `among`
+// has one card of each of them, for which.js to tell them apart by the set symbol.
 export function choosePrints(pockets, { home = null, mine = new Set() } = {}) {
   const usual = pockets.map(x => { const p = x?.prints || [], n = p.filter(c => c.normal); return n.length ? n : p; });
   const setsOf = l => new Set(l.map(c => c.set)), votes = new Map(), regular = c => (c.finishes || ['nonfoil']).includes('nonfoil') ? 0 : 1;
@@ -26,7 +27,7 @@ export function choosePrints(pockets, { home = null, mine = new Set() } = {}) {
     const near = [...setsOf(all)].filter(s => votes.get(s) >= 2).sort((a, b) => votes.get(b) - votes.get(a))[0];
     if (near) return { card: from(all, near, expected), others: 0 };
     const had = [...setsOf(l)].filter(s => mine.has(s)), card = from(l, had[0] || l[0].set, expected);
-    return { card, others: setsOf(l).size - 1 };
+    const sets = [...setsOf(l)]; return { card, others: sets.length - 1, ...(sets.length > 1 ? { among: [card, ...sets.filter(s => s !== card.set).map(s => from(l, s))].slice(0, 8) } : {}) };
   });
 }
 

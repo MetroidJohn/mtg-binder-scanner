@@ -187,7 +187,7 @@ function named(found, home, know) {
   const name = c => { guests.set(c.id, c); know.set(c.id, c); return c.id; };
   return found.map((x, i) => {
     const b = best[i], first = b && name(b.card), rest = (x.candidates || []).map(c => [pick([{ status: 'check', prints: c.prints }])[0], c.score]).filter(([p]) => p).map(([p, score]) => ({ card: name(p.card), score }));
-    return { status: b ? x.status : 'empty', card: b && x.status !== 'empty' ? first : null, behind: null, expected: null, score: x.score, margin: x.margin, pose: x.pose, ...(b?.others ? { others: b.others } : {}),
+    return { status: b ? x.status : 'empty', card: b && x.status !== 'empty' ? first : null, behind: null, expected: null, score: x.score, margin: x.margin, pose: x.pose, ...(b?.others ? { others: b.others, among: b.among } : {}),
       candidates: b ? [{ card: first, score: x.score }, ...rest.filter(c => c.card !== first)].slice(0, 6) : rest };
   });
 }
@@ -208,8 +208,9 @@ async function file(r, photo, grid, home) {
       if (y.status === 'sure') Object.assign(was, at >= 0 ? { status: 'sure', card: at } : { ...y, expected: was.expected });
     }
   }
+  const doubtful = s.slots.flatMap((x, i) => { const { among } = x; delete x.among; return among && x.status === 'sure' ? [[i, among]] : []; });
   if (know.size) s.cards = [...know.values()].filter(c => s.slots.some(x => x.card === c.id || x.candidates?.some(k => k.card === c.id)));
-  if (mixed(s)) return fileMixed(s);
+  if (mixed(s)) { const slots = await fileMixed(s); tellSets(s, doubtful).catch(() => {}); return slots; }
   const before = s.start == null || !s.startSure ? null : scans.find(o => o.start === s.start && gridOf(o).join() === grid.join());
   if (before) await bringOver(before, s);
   const lists = new Map([[home, set.cards]]), twins = others.filter(o => mixed(o) && !o.known && samePage(o, byId(s, lists)));
@@ -230,11 +231,39 @@ async function file(r, photo, grid, home) {
     for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p); }
     scans.unshift(s); await put('scans', s);
   });
-  drawScans(); buzz(s);
+  drawScans(); buzz(s); tellSets(s, doubtful).catch(() => {});
   if (s.cards) priceGuests(s.cards).then(drawScans);
   return s.slots;
 }
 const buzz = s => navigator.vibrate?.(s.slots.some(x => x.status === 'check') ? [60, 60, 60] : 40);
+// The same picture often came out in several sets, and then the likeliest is taken. What tells them apart is small: the set symbol and
+// the line at the bottom. So once the page is filed, the official pictures are fetched and compared with the photo, about 0.3 MB for a card.
+// The pocket is corrected to the one that fits best; if that is not clear, it still says that it could be of another set. Without
+// internet, it stays as it is, and you can choose.
+async function tellSets(s, doubtful) {
+  const open = doubtful.filter(([i]) => s.slots[i].others && !s.slots[i].byHand);
+  if (!open.length || navigator.connection?.saveData) return;
+  const picture = async c => { const r = await fetch(c.img.replace('/small/', '/normal/')); if (!r.ok) throw new Error(r.status); return r.blob(); };
+  const pockets = (await Promise.all(open.map(async ([slot, among]) => ({ slot, among, pose: s.slots[slot].pose, was: s.slots[slot].card, pictures: await Promise.all(among.map(picture)).catch(() => null) })))).filter(p => p.pictures);
+  if (!pockets.length) return;
+  const best = await ask({ tell: { photo: s.photo, map: s.map, cols: gridOf(s)[0], pockets: pockets.map(({ slot, pose, pictures }) => ({ slot, pose, pictures })) } });
+  await inTurn(async () => {
+    if (!scans.includes(s) && !others.includes(s)) return;
+    await together(async () => {
+      for (const [n, { slot, among, was }] of pockets.entries()) {
+        const x = s.slots[slot], c = among[best[n].best];
+        if (!c || x.status !== 'sure' || x.byHand || x.card !== was) continue; // not clear, or changed meanwhile
+        if (best[n].sure) delete x.others;
+        if (c.id === was) continue;
+        guests.set(c.id, c); s.cards = [...(s.cards || []).filter(o => o.id !== c.id), c];
+        await record(x, c.id, mixed(s) && !s.known);
+        x.candidates = x.candidates.map(k => k.card === was ? { ...k, card: c.id } : k);
+      }
+      await put('scans', s);
+    });
+    drawScans(); drawCards(); priceGuests(s.cards || []).then(drawScans);
+  });
+}
 // A page with all its cards named by their ids, with candidates.
 const byId = (o, lists) => { const id = p => typeof p === 'number' ? lists.get(o.set)?.[p]?.id : p; return { ...o, cards: [...o.cards || [], ...lists.get(o.set) || []], slots: o.slots.map(x => ({ ...x, card: id(x.card), candidates: x.candidates?.map(c => ({ ...c, card: id(c.card) })) })) }; };
 // The same card in the same pocket as before, but taken for that of another set this time: it stays what it was.
@@ -242,6 +271,7 @@ function samePrints(before, s) {
   const names = new Map([...before.cards || [], ...s.cards || []].map(c => [c.id, front(c)])), name = id => names.get(id);
   s.slots.forEach((x, i) => {
     const was = before.slots[i].card, now = x.card ?? x.candidates?.[0]?.card;
+    if (typeof was === 'string' && name(was) === name(now) && !before.slots[i].others) delete x.others; // the set is known
     if (typeof was !== 'string' || typeof now !== 'string' || was === now || !name(was) || name(was) !== name(now)) return;
     if (x.card === now) x.card = was;
     x.candidates = [{ ...x.candidates?.[0], card: was, score: x.candidates?.find(c => c.card === now)?.score ?? x.score }, ...(x.candidates || []).filter(c => c.card !== was && c.card !== now)];

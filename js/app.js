@@ -1,6 +1,6 @@
 import * as db from './store.js';
 import { listSets, downloadSet, fetchPrices, fetchRate, fetchLowest } from './scryfall.js';
-import { lookUp, searchUrl } from './facetoface.js';
+import { lookUp, searchUrl, slug } from './facetoface.js';
 import { apply, slotCentre, CARD_W, CARD_H } from './recognize.js';
 
 const $ = id => document.getElementById(id);
@@ -244,12 +244,18 @@ function store(c) {
   return box;
 }
 
-// A link only: 401 Games' terms do not allow automated reading of their site, so no price is looked up.
+// Links only: 401 Games' terms do not allow automated reading of their site, so nothing is looked up.
+// Their page addresses are name, finish and set code. That is only reliable for the main version of a
+// card, which comes first in the set; other versions and basic lands get a search instead.
+const BASIC = /^(Snow-Covered )?(Plains|Island|Swamp|Mountain|Forest|Wastes)$/;
 function games401(c) {
-  const q = `${c.name.split(' // ')[0]} ${homeOf(c).code.toUpperCase()}`;
+  const site = 'https://store.401games.ca', home = homeOf(c), front = o => o.name.split(' // ')[0];
+  const main = !BASIC.test(c.name) && home.cards.find(o => front(o) === front(c)).id === c.id;
+  const page = foil => link(`${site}/products/${slug(c.name)}${foil ? '-foil' : ''}-${home.code}`, el('b', { textContent: foil ? 'Foil' : 'Regular' }), buyLine(c, '401 Games'));
   return section(el('h3', { textContent: '401 Games' }),
-    link(`https://store.401games.ca/search?q=${encodeURIComponent(q)}`, el('span', { textContent: 'See their price and stock on their site' }), buyLine(c, '401 Games')),
-    el('p', { className: 'note', textContent: 'Not counted when picking the cheapest.' }));
+    main && c.finishes.includes('nonfoil') ? page(false) : null, main && c.finishes.includes('foil') ? page(true) : null,
+    link(`${site}/search?q=${encodeURIComponent(`${front(c)} ${home.code.toUpperCase()}`)}`, main ? 'Search the store for this card' : buyLine(c, '401 Games')),
+    el('p', { className: 'note', textContent: `${main ? 'If a page is not found, use the search. ' : ''}Prices are on their site and are not counted when picking the cheapest.` }));
 }
 
 // ---------- card list ----------

@@ -2,7 +2,7 @@
 // it is opened. Their product addresses are built from name, number, set and finish; special versions
 // add a word, and some showcase names cannot be guessed, so a search link is the fallback.
 const SITE = 'https://facetofacegames.com';
-const slug = s => s.normalize('NFD').replace(/[\u0300-\u036f'’".,!]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+export const slug = s => s.normalize('NFD').replace(/[\u0300-\u036f'’".,!]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const KINDS = ['', 'borderless-', 'extended-art-', 'showcase-'];
 const seen = new Map();
 

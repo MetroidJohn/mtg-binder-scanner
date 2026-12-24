@@ -20,7 +20,7 @@ Prices are TCGplayer's US dollar market prices, supplied by Scryfall and convert
 
 The lowest TCGplayer listing for each card is saved once a day to the `prices` branch by `.github/workflows/prices.yml`, using data from [TCGCSV](https://tcgcsv.com). Thank you, TCGCSV!
 
-Tapping a card also looks up its current price and stock at Face to Face Games (facetofacegames.com), in Canadian dollars. Cards are looked up one at a time, only when opened. Some showcase cards are not matched and get a search link instead. 401 Games gets a search link only, because its terms do not allow automated reading. This project is not affiliated with any store.
+Tapping a card also looks up its current price and stock at Face to Face Games (facetofacegames.com), in Canadian dollars. Cards are looked up one at a time, only when opened. Some showcase cards are not matched and get a search link instead. 401 Games gets links only, because its terms do not allow automated reading. This project is not affiliated with any store.
 
 ## Good to know
 

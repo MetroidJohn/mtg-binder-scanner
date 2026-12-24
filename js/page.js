@@ -1,7 +1,9 @@
-// The collection as one web page for friends: its worth at the top, a line per set, and per card your own photo of it.
-// Everything is inside the one file. Lines open and close without a script, so it also works in mail and file previews.
+// The collection as one web page for friends: its worth at the top, a line per set, and per card your own photo of it beside the
+// official picture. Everything but those official pictures is inside the one file. Lines open and close without a script, so it also works in mail and file previews.
 
 const safe = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+// An address inside a style: quoted, and without anything that could end the quote.
+const backdrop = url => `background-image:url(&#34;${safe(url.replace(/["\\\s]/g, encodeURIComponent))}&#34;)`;
 const many = (n, what, more = `${what}s`) => `${n.toLocaleString('en-CA')} ${n === 1 ? what : more}`;
 const sum = (list, f) => list.reduce((t, x) => t + f(x), 0);
 
@@ -22,6 +24,7 @@ export function collectionPage({ sets, date, note, money, prices = true }) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#14201b">
 <meta property="og:title" content="My Magic collection">
 <meta property="og:description" content="${safe(`${total} from ${many(sets.length, 'set')}`)}">
@@ -33,7 +36,7 @@ export function collectionPage({ sets, date, note, money, prices = true }) {
 <h1>My Magic collection</h1>
 <p class="total">${show ? `${safe(money(sum(cards, worth)))} <small>CAD</small>` : safe(total)}</p>
 <p>${safe(`${show ? `${total} ` : ''}from ${many(sets.length, 'set')}, ${date}`)}</p>
-<p class="how">Tap a set to see its cards. Tap a card to see ${cards.some(c => c.photo) ? 'a photo of the real one' : 'its picture'}.</p>
+<p class="how">Tap a set to see its cards. Tap a card to see ${cards.some(c => c.photo && c.official) ? 'my photo of it next to the official picture' : cards.some(c => c.photo) ? 'my photo of it' : 'its picture'}.</p>
 </header>
 <main>
 `];
@@ -42,9 +45,11 @@ export function collectionPage({ sets, date, note, money, prices = true }) {
 <summary><h2>${safe(s.name)}</h2><span class="n">${safe(many(sum(s.cards, copies), 'card'))}</span>${show ? `<span class="v">${safe(money(sum(s.cards, worth)))}</span>` : ''}</summary>
 `);
     for (const c of s.cards) {
-      const src = c.photo || c.official;
-      parts.push(`<details class="card"><summary>${src ? `<img src="${safe(src)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<span class="name">${safe(c.name)}</span><span class="n">${safe(about(c))}</span>${show ? `<span class="v">${priced(c).length ? safe(money(worth(c))) : 'No price'}</span>` : ''}</summary>`
-        + `${c.photo ? '' : `<p>The official picture. ${c.poor ? 'My own photo of this one did not come out well.' : 'I have no photo of mine yet.'}</p>`}</details>\n`);
+      // The official picture beside your photo is a background, because those are only fetched once the card is opened, even
+      // where scripts are off.
+      const src = c.photo || c.official, both = c.photo && c.official;
+      parts.push(`<details class="card"><summary>${src ? `<span class="pics${both ? '' : ' one'}"><img src="${safe(src)}" alt="" loading="lazy">${both ? `<i style="${backdrop(c.official)}"></i>` : ''}</span>` : ''}<span class="name">${safe(c.name)}</span><span class="n">${safe(about(c))}</span>${show ? `<span class="v">${priced(c).length ? safe(money(worth(c))) : 'No price'}</span>` : ''}</summary>`
+        + `${both ? '<p class="pair"><span>My card</span><span>Official, from Scryfall</span></p>' : c.photo ? '' : `<p>The official picture. ${c.poor ? 'My own photo of this one did not come out well.' : 'I have no photo of mine yet.'}</p>`}</details>\n`);
     }
     parts.push(`<a href="#s${i + 1}">Back to the top of ${safe(s.name)}</a>\n</details>\n`);
   });
@@ -73,10 +78,12 @@ h2,.name { grid-column:2; grid-row:1; align-self:end; margin:0; font-size:17px; 
 .set { background:var(--panel); border:1px solid var(--line); border-radius:14px; margin:10px 0; scroll-margin-top:8px; } .set>summary { padding:12px 14px; min-height:60px; } .set>summary .v { color:var(--ok); font-weight:600; } .set[open]>summary { border-bottom:1px solid var(--line); }
 .set>a { display:block; padding:16px 14px; border-top:1px solid var(--line); color:var(--dim); font-size:14px; }
 .card { margin:0 14px; scroll-margin:8px; } .card+.card { border-top:1px solid var(--line); } .card>summary { grid-template-columns:22px 44px minmax(0,1fr) auto; padding:8px 0; min-height:60px; } .card .name { font-size:16px; font-weight:500; } .card .name,.card .n { grid-column:3; } .card .v { grid-column:4; }
-.card p { margin:0 0 14px 34px; color:var(--dim); font-size:14px; }
-img { grid-column:2; grid-row:1/3; width:44px; aspect-ratio:63/88; object-fit:cover; border-radius:4.5%; background:#0b120f; display:block; }
-.card[open] img { grid-row:3; grid-column:2/-1; margin:8px 0 6px; width:min(270px,100%); width:min(270px,100%,(100vh - 120px)*63/88); } .card[open] .name,.card[open] .n { grid-column:2/4; } .card[open] .name { font-weight:600; }
+.card p { margin:0 0 14px; color:var(--dim); font-size:14px; }
+.pics { grid-column:2; grid-row:1/3; width:44px; } .pics>* { display:block; width:100%; aspect-ratio:63/88; object-fit:cover; border-radius:4.5%; background:#0b120f center/cover; } .card:not([open]) i { display:none; }
+.card[open]>summary { grid-template-columns:22px minmax(0,1fr) auto; } .card[open] .name,.card[open] .n { grid-column:2; } .card[open] .v { grid-column:3; } .card[open] .name { font-weight:600; }
+.card[open] .pics { grid-column:1/-1; grid-row:3; width:auto; margin:10px 0 6px; } .card[open] .pics,.pair { display:flex; gap:10px; }
+.card[open] .pics>*,.pair>* { flex:none; width:calc(50% - 5px); width:min(270px,50% - 5px,(100vh - 140px)*63/88); } .card[open] .one>* { width:min(270px,100%); width:min(270px,100%,(100vh - 140px)*63/88); }
 footer { margin-top:24px; color:var(--dim); font-size:13px; }
-@media (max-width:345px) { body { padding:14px 8px 32px; } summary,.card>summary { column-gap:8px; } .v { grid-column:2; grid-row:3; text-align:left; } .card { margin:0 8px; } .card>summary { grid-template-columns:18px 40px minmax(0,1fr); } .card .v { grid-column:3; } img { grid-row:1/4; width:40px; } .card[open] img { grid-row:4; } .card[open] .v { grid-column:2/4; } }
-@media (max-width:235px) { .card:not([open]) img { display:none; } .card>summary { grid-template-columns:16px minmax(0,1fr); } .card .name,.card .n,.card .v,.card[open] .name,.card[open] .n,.card[open] .v,.card[open] img { grid-column:2; } h2 { font-size:16px; } }
+@media (max-width:345px) { body { padding:14px 8px 32px; } summary,.card>summary { column-gap:8px; } .v { grid-column:2; grid-row:3; text-align:left; } .card { margin:0 8px; } .card>summary { grid-template-columns:18px 40px minmax(0,1fr); } .card .v { grid-column:3; } .pics { grid-row:1/4; width:40px; } .card[open]>summary { grid-template-columns:18px minmax(0,1fr); } .card[open] .pics { grid-row:4; } .card[open] .v { grid-column:2; } }
+@media (max-width:235px) { .card:not([open]) .pics { display:none; } .card>summary { grid-template-columns:16px minmax(0,1fr); } .card .name,.card .n,.card .v { grid-column:2; } h2 { font-size:16px; } .card[open] .pics { flex-direction:column; } .card[open] .pics>* { width:100%; } .pair { flex-direction:column; gap:0; } .pair>* { width:auto; } .pair>:first-child::before { content:'Above: '; } .pair>:last-child::before { content:'Below: '; } }
 `;

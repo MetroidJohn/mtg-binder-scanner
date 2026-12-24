@@ -641,9 +641,9 @@ const exportPage = () => busily($('page'), async say => {
     }
     s.cards = [...mine.values()]; for (const [id, c] of mine) cards.set(id, c);
   }
-  // Official pictures come from the web, all at once where scripts are off. So the large ones are only used for a few.
+  // Where the official picture stands in for a photo, it is fetched at once if scripts are off. So large ones only for a few.
   const without = [...cards.values()].filter(c => !c.photo);
-  if (without.length <= 40) for (const c of without) c.official &&= c.official.replace('/small/', '/normal/');
+  for (const c of cards.values()) if (c.photo || without.length <= 40) c.official &&= c.official.replace('/small/', '/normal/');
   let address = null;
   const draw = prices => {
     const page = collectionPage({ sets, date: day(Date.now()), note: worth, money, prices }), file = new File([page], `My Magic collection ${today()}.html`, { type: 'text/html' });

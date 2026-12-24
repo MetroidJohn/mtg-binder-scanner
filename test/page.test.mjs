@@ -22,6 +22,7 @@ test('totals at the top, then sets, then cards with their own photo', async () =
   assert.ok(p.includes('Plains</span><span class="n">#263, 4 \u00d7 $0.32</span><span class="v">$1.28<'));
   assert.ok(p.includes('#9a, 3 copies</span><span class="v">No price<') && p.includes('3 cards without a price are not counted in it.'));
   assert.equal(times(p, 'data:image/webp'), 3);
+  assert.equal(times(p, '<i style="background-image:url(&#34;https://cards.example/a.jpg&#34;)"></i></span>'), 3, 'the official picture beside each photo'); assert.equal(times(p, '<span>My card</span><span>Official, from Scryfall</span>'), 3);
   assert.equal(times(p, 'The official picture. I have no photo of mine yet.'), 1);
 });
 
@@ -35,5 +36,7 @@ test('without prices, wanted or not, no amount is shown', async () => {
 test('names cannot break the page', async () => {
   const p = await page([{ name: '"><script>x</script>', cards: [card('1', '<img src=x> & \'R&D\'', [[1, 1]])] }]);
   assert.equal(times(p, '<script'), 1);
+  const odd = await page([{ name: 'S', cards: [card('1', 'A', [[1, 1]], { official: 'https://x/a.jpg?1")\\"><b>' })] }]);
+  assert.ok(odd.includes('<i style="background-image:url(&#34;https://x/a.jpg?1%22)%5C%22&#62;&#60;b&#62;&#34;)"></i>'), 'an address cannot end its style');
   assert.ok(!p.includes('<img src=x') && p.includes('&#60;img src=x&#62; &#38; &#39;R&#38;D&#39;'));
 });

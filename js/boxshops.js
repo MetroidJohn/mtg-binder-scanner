@@ -278,14 +278,16 @@ export function matchDeck([full, price, stock = true], index, rate, why = () => 
 }
 
 // A shop's best offer for each product: { product id: { price, stock, url, lang, title, note } }. English first, then in stock, then price.
+// Where the English one is sold out but another language is in stock, that one is there too, as `other`.
 export function matchShop(entries, index, rate) {
-  const out = {}, rank = o => [o.lang ? 1 : 0, !o.stock ? 2 : /pre-order/.test(o.note) ? 1 : 0, o.price];
+  const out = {}, other = {}, rank = o => [o.lang ? 1 : 0, !o.stock ? 2 : /pre-order/.test(o.note) ? 1 : 0, o.price];
+  const keep = (list, id, offer) => { const [a, b] = [rank(offer), list[id] && rank(list[id])], d = b ? a.findIndex((v, k) => v !== b[k]) : 0; if (!b || (d >= 0 && a[d] < b[d])) list[id] = offer; };
   for (const entry of entries) {
     const m = matchBox(entry, index, rate) || matchDeck(entry, index, rate);
     if (!m) continue;
     const [title, price, stock, url, note] = entry, offer = { price, stock, url, lang: m.lang, title, note: [note, m.note, /\breprint\b|r[eé]impression/i.test(title) && 'reprint'].filter(Boolean).join(', ') };
-    const [a, b] = [rank(offer), out[m.id] && rank(out[m.id])], d = b ? a.findIndex((v, k) => v !== b[k]) : 0;
-    if (!b || (d >= 0 && a[d] < b[d])) out[m.id] = offer;
+    keep(out, m.id, offer); if (offer.lang && offer.stock) keep(other, m.id, offer);
   }
+  for (const id in other) if (!out[id].stock) out[id].other = other[id];
   return out;
 }

@@ -67,7 +67,9 @@ test('a box with no US price yet needs to say it is a box', () => {
 test('other languages are marked, and English comes first', () => {
   assert.equal(matchBox(['MTG Reality Fracture Boîte de Boosters de Jeu (FR)', 159.99], index, 1.44).lang, 'French');
   const best = matchShop([['MTG Reality Fracture Boîte de Boosters de Jeu (FR)', 149.99, true, 'fr'], ['MTG Reality Fracture Play Booster Box', 169.99, false, 'sold'], ['MTG Reality Fracture Play Booster Box (EN)', 179.99, true, 'en']], index, 1.44);
-  assert.equal(best[1].url, 'en');
+  assert.equal(best[1].url, 'en'); assert.equal(best[1].other, undefined, 'in English and in stock: nothing else needed');
+  const only = matchShop([['MTG Reality Fracture Play Booster Box', 169.99, false, 'sold'], ['MTG Reality Fracture Boîte de Boosters de Jeu (FR)', 159.99, true, 'fr2'], ['MTG Reality Fracture Boîte de Boosters de Jeu (FR)', 149.99, true, 'fr'], ['MTG Reality Fracture Play Booster Box (JP)', 119.99, false, 'jp']], index, 1.44)[1];
+  assert.equal(only.url, 'sold'); assert.deepEqual([only.other.url, only.other.lang, only.other.stock], ['fr', 'French', true], 'the French one can still be bought');
 });
 
 test('delivery', () => {

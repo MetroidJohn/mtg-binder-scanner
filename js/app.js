@@ -327,7 +327,7 @@ function games401(c) {
 // and go after a day.
 const FRESH = 72e5;
 let boxes = sane(read('boxes'), v => v.at && v.sets.every(g => g.set && g.date != null && g.boxes && g.decks)), boxKind = 'boxes', loading = null, boxError = '';
-const market = sane(read('market'), v => v.v === 3 && Object.values(v.shops).every(x => x.at && x.items)) || { v: 3, shops: {} }, silent = new Map();
+const market = sane(read('market'), v => v.v === 4 && Object.values(v.shops).every(x => x.at && x.items)) || { v: 4, shops: {} }, silent = new Map();
 let lists = sane(read('lists'), goodLists) || {}; // which lists of each shop to read, refreshed daily; optional
 // Face to Face is asked product by product, only for the set on screen: name -> { at, busy, offer, failed }. Refresh sets `since`.
 const ftf = new Map();
@@ -421,7 +421,7 @@ function boxCard(g, [id, name, , usd], face) {
   const deck = deckIn(name), title = deck ? `${g.set} - ${deck.text}` : boxName(name), wait = busy();
   const offers = SHOPS.flatMap(shop => {
     const m = market.shops[shop.name], o = m?.items[id], age = Date.now() - m?.at;
-    return o && age < DAY && (!wait || partial) ? [{ ...o, shop, at: m.at, old: age > FRESH || silent.has(shop.name) }] : [];
+    return o && age < DAY && (!wait || partial) ? [o, o.other].filter(Boolean).map(o => ({ ...o, shop, at: m.at, old: age > FRESH || silent.has(shop.name) })) : [];
   });
   if (face.offer && (!wait || partial)) offers.push({ ...face.offer, shop: FACE_TO_FACE });
   // Once a set is out, a pre-order is not "in stock": it is listed last and never called the cheapest.
@@ -432,7 +432,7 @@ function boxCard(g, [id, name, , usd], face) {
   return el('section', { className: 'box' }, el('h3', { textContent: deck ? deck.text : title.split(' - ').slice(1).join(' - ') || title }),
     ...here.map(o => shopRow(o, o === best)),
     here.length ? null : el('p', { className: 'note', textContent: wait ? 'Checking shops…' : silent.size === SHOPS.length ? 'Could not reach the shops.' : 'None of the shops checked has this in stock.' }),
-    ...out.sort((a, b) => a.price - b.price).map(o => el('a', { href: o.url, target: '_blank', rel: 'noopener', className: 'shop gone' }, el('span', {}, o.shop.name), el('span', { className: 'amount' }, el('small', { textContent: 'sold out' }), money(o.price)))),
+    ...out.sort((a, b) => a.price - b.price).map(o => el('a', { href: o.url, target: '_blank', rel: 'noopener', className: 'shop gone' }, el('span', {}, o.shop.name), el('span', { className: 'amount' }, el('small', { textContent: o.other ? 'English sold out' : 'sold out' }), money(o.price)))),
     face.failed ? el('p', { className: 'note', textContent: 'No answer from Face to Face.' }) : null,
     el('div', { className: 'chips' }, compare ? away(compare, 'Compare 180+ Canadian stores') : null, away(`https://www.tcgplayer.com/product/${id}`, usd == null || !rate ? 'US market price' : `US market price: ${money(cad(usd))} CAD`)),
     el('details', {}, el('summary', { textContent: 'Search other shops' }), ...MORE.map(([where, shops]) => el('div', { className: 'more' }, el('b', { textContent: where }), ...shops.map(([shop, url]) => away(url(q), shop))))));
@@ -445,7 +445,7 @@ function showAge() {
 }
 // What each shop has of this set. A shop that does not list a box is not shown under that box, so this is where to see it was read.
 function whoHas(goods) {
-  const rows = [...SHOPS.map(shop => [shop, goods.map(([b]) => market.shops[shop.name]?.items[b[0]]), silent.has(shop.name)]), [FACE_TO_FACE, goods.map(([, face]) => face.offer), goods.some(([, face]) => face.failed)]];
+  const rows = [...SHOPS.map(shop => [shop, goods.map(([b]) => { const o = market.shops[shop.name]?.items[b[0]]; return o?.other || o; }), silent.has(shop.name)]), [FACE_TO_FACE, goods.map(([, face]) => face.offer), goods.some(([, face]) => face.failed)]];
   const say = offers => { const have = offers.filter(Boolean), here = have.filter(o => o.stock).length, out = have.length - here; return [here && `${here} in stock`, out && `${out} sold out`].filter(Boolean).join(', ') || 'none listed'; };
   return el('details', {}, el('summary', { textContent: `What each shop has (${rows.length} shops)` }), el('div', { className: 'more who' }, ...rows.map(([shop, offers, quiet]) =>
     el('a', { href: shop.site, target: '_blank', rel: 'noopener' }, shop.name, el('small', { textContent: busy() && !partial ? 'checking\u2026' : quiet ? 'no answer' : say(offers) })))));

@@ -1,5 +1,6 @@
 import * as db from './store.js';
 import { listSets, downloadSet, fetchPrices, fetchRate } from './scryfall.js';
+import { lookUp, searchUrl } from './facetoface.js';
 import { apply, slotCentre, CARD_W, CARD_H } from './recognize.js';
 
 const $ = id => document.getElementById(id);
@@ -160,6 +161,7 @@ async function fix(s, i) {
   const search = el('input', { type: 'search', placeholder: 'Other: name or number' });
   search.oninput = () => { const q = search.value.trim(); q ? list.replaceChildren(...match(q).slice(0, 12).map(option)) : suggest(); };
   show(`Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), x.status === 'sure' ? counts(set.cards[x.card]) : null)),
+    x.status === 'sure' ? store(set.cards[x.card]) : null,
     el('p', { className: 'note', textContent: 'Which card is in this pocket?' }), list, el('div', { className: 'row' }, search));
 }
 
@@ -173,6 +175,24 @@ function counts(c) {
   };
   const change = async (k, d) => { const o = { n: 0, f: 0, ...owned.get(c.id) }; o[k] += d; await setCount(c, o.n, o.f); draw(); drawCards(); };
   draw(); return box;
+}
+
+const CONDITIONS = { NM: 'Near mint', PL: 'Played' };
+function store(c) {
+  const link = (href, ...kids) => el('a', { href, target: '_blank', rel: 'noopener', className: 'offer' }, ...kids);
+  const box = el('section', { className: 'store' }, el('h3', { textContent: 'Face to Face Games' }));
+  const finishes = c.finishes.includes('nonfoil') ? [false] : [];
+  if (c.finishes.some(f => f !== 'nonfoil')) finishes.push(true);
+  for (const foil of finishes) {
+    const name = foil ? 'Foil' : 'Regular', row = el('div', {}, el('p', { className: 'note', textContent: `${name}: checking the store…` }));
+    box.append(row);
+    lookUp(c, set.name, foil).then(p => row.replaceChildren(p
+      ? link(p.url, el('b', { textContent: name }), ...p.offers.map(o => el('span', { className: o.stock ? 'in' : 'out', textContent: `${CONDITIONS[o.condition] || o.condition} ${money(o.price)}, ${o.stock ? 'in stock' : 'sold out'}` })))
+      : el('p', { className: 'note', textContent: `${name}: no exact match found. Try the search below.` })),
+    () => row.replaceChildren(el('p', { className: 'note', textContent: `${name}: could not reach the store.` })));
+  }
+  box.append(link(searchUrl(c, set.name), 'Search the store for this card'));
+  return box;
 }
 
 // ---------- card list ----------
@@ -190,7 +210,7 @@ function drawCards() {
   $('asOf').textContent = !prices || !rate ? '' : `Prices from ${new Date(prices.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })}, at $1 US = $${rate.cad.toFixed(2)} Canadian`;
   $('list').replaceChildren(...(q ? match(q) : set.cards.keys().toArray?.() ?? [...set.cards.keys()]).filter(p => filter === 'all' || (filter === 'have') === !!total(set.cards[p])).map(p => {
     const c = set.cards[p], o = owned.get(c.id);
-    return el('button', { className: `tile ${o ? 'have' : 'missing'}`, onclick: () => show(`#${c.num} ${c.name}`, null, el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%' , className: 'tile' }, pic(c)), counts(c))) },
+    return el('button', { className: `tile ${o ? 'have' : 'missing'}`, onclick: () => show(`#${c.num} ${c.name}`, null, el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%' , className: 'tile' }, pic(c)), counts(c)), store(c)) },
       pic(c), el('b', { textContent: `#${c.num} ${c.name}` }), el('em', { textContent: o ? [o.n && `${o.n}`, o.f && `${o.f} foil`].filter(Boolean).join(', ') : 'Missing' }), el('span', { className: 'price', textContent: money(price(c)) }));
   }));
 }

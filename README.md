@@ -17,6 +17,8 @@ Hold the phone flat above the page. Tilt slightly if there is glare, and watch f
 
 Prices are Scryfall's US dollar market prices, converted to Canadian dollars at the European Central Bank's daily rate (from frankfurter.dev). They refresh once a day, or with "Update prices". They are a guide, not what a Canadian shop will charge.
 
+Tapping a card also looks up its current price and stock at Face to Face Games (facetofacegames.com), in Canadian dollars. Cards are looked up one at a time, only when opened. Some showcase cards are not matched and get a search link instead. This project is not affiliated with the store.
+
 ## Good to know
 
 - Everything is stored in this browser on this phone. Clearing its site data deletes it, so export a CSV now and then.

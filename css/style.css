@@ -44,6 +44,8 @@ dialog::backdrop { background:#000a; }
 .sum { display:flex; justify-content:space-between; align-items:center; gap:12px; } .filter { margin:8px 0; } .filter button { flex:1; }
 .sum b { display:block; } .rate { color:var(--dim); font-size:14px; } .rate button { white-space:nowrap; }
 .price { font-weight:600; font-size:14px; margin-top:auto; } .step small { display:block; color:var(--dim); }
+.store { margin-top:14px; border-top:1px solid var(--line); padding-top:12px; display:grid; gap:8px; } .store h3 { margin:0; font-size:16px; } .store .note { margin:0; }
+.offer { display:block; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px 12px; text-decoration:none; } .offer span { display:block; font-size:15px; } .offer .in { color:var(--ok); } .offer .out { color:var(--dim); }
 .list { display:grid; grid-template-columns:repeat(auto-fill,minmax(100px,1fr)); gap:8px; margin-top:12px; }
 .sets { display:grid; gap:6px; margin-top:10px; max-height:60dvh; overflow:auto; }
 progress { width:100%; accent-color:var(--go); }

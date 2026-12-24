@@ -48,7 +48,7 @@ Tapping a card also looks up its current price and stock at Face to Face Games (
 
 ## Mega Scanner 9000
 
-`beta/` is the next app, Official MetroidJohn's Mega Scanner 9000, at https://metroidjohn.github.io/mtg-binder-scanner/beta/ until it moves to an address of its own. It has cards and settings of its own (see the top of `beta/js/store.js`), so nothing done there touches this app.
+`beta/` is the next app, Official MetroidJohn's Mega Scanner 9000, which has a repository of its own now: [mega-scanner-9000](https://github.com/MetroidJohn/mega-scanner-9000). This copy of it, at https://metroidjohn.github.io/mtg-binder-scanner/beta/, leads to the new address. It has cards and settings of its own (see the top of `beta/js/store.js`), so nothing done there touches this app.
 
 What it can do that this app cannot:
 

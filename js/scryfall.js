@@ -2,12 +2,13 @@ import { fingerprint } from './recognize.js';
 const API = 'https://api.scryfall.com';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
-async function fetchOk(url) {
+async function fetchOk(url, retries = 3, limit = 2e4) {
   for (let n = 0; ; n++) {
     let r = null;
-    try { r = await fetch(url); } catch { /* offline or dropped: retry below */ }
+    const stop = new AbortController(), timer = setTimeout(() => stop.abort(), limit); // for an answer to begin, not to finish
+    try { r = await fetch(url, { signal: stop.signal }); } catch { /* offline, dropped or silent: retry below */ } finally { clearTimeout(timer); }
     if (r?.ok) return r;
-    if (n === 3 || (r && r.status !== 429 && r.status < 500)) throw new Error(`Could not reach ${new URL(url).host}. Check your connection and try again.`);
+    if (n === retries || (r && r.status !== 429 && r.status < 500)) throw new Error(`Could not reach ${new URL(url).host}. Check your connection and try again.`);
     await wait(1000 * 2 ** n);
   }
 }
@@ -49,9 +50,9 @@ export async function fetchLowest(ids) {
 }
 
 // Sealed boxes and Commander decks: [{ set, date, boxes: [[TCGplayer id, name, lowest, market]], decks: [the same] }].
-export async function fetchBoxes() {
+export async function fetchBoxes(limit) {
   try {
-    const list = await (await fetch('https://raw.githubusercontent.com/MetroidJohn/mtg-binder-scanner/prices/boxes.json', { signal: AbortSignal.timeout?.(2e4) })).json();
+    const list = await (await fetch('https://raw.githubusercontent.com/MetroidJohn/mtg-binder-scanner/prices/boxes.json', { signal: AbortSignal.timeout?.(limit) })).json();
     if (list.length && list[0].boxes) return list;
   } catch { /* offline, not found or damaged: same message below */ }
   throw new Error('Could not load the list of boxes. Check your connection.');
@@ -59,7 +60,7 @@ export async function fetchBoxes() {
 
 // Canadian dollars per US dollar, from the European Central Bank's daily rates.
 export async function fetchRate() {
-  const { rates, date } = await (await fetchOk('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CAD')).json();
+  const { rates, date } = await (await fetchOk('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CAD', 1, 8e3)).json();
   if (!(rates?.CAD > 0)) throw new Error('No exchange rate');
   return { cad: rates.CAD, date };
 }

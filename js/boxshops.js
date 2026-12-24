@@ -141,7 +141,17 @@ export function indexSets(sets) {
       return { id, ...d, key: [...new Set(words(d.deck))].filter(w => !STOP.has(w) && !/^[ivx]+$/.test(w) && !s.all.includes(w)), usd: market || low || null, sure: !!market };
     });
   }
+  // Every word that names a set or a deck, and which of them each title word means. Titles share most of their words.
+  list.known = [...new Set(list.flatMap(s => [...s.ways.flat(), ...s.decks.flatMap(d => d.key)]))]; list.meant = new Map();
   return list;
+}
+function meaning(has, index) {
+  const all = new Set();
+  for (const h of has) {
+    if (!index.meant.has(h)) index.meant.set(h, index.known.filter(w => near(h, w)));
+    for (const w of index.meant.get(h)) all.add(w);
+  }
+  return all;
 }
 
 // Which box a shop's product is: { id, lang }, or null when it is not clearly one of them.
@@ -150,10 +160,10 @@ export function indexSets(sets) {
 const otherNumber = (has, s) => has.some((w, i) => !s.all.includes(w) && ((/^\d$/.test(w) && i && !/^(count|ct)$/.test(has[i + 1]) && s.all.some(x => near(has[i - 1], x))) || (/^(19|20)\d\d$/.test(w) && !s.ways.some(way => way.includes(w)) && !s.g.date.startsWith(w))));
 // The sets a title can name, best first: those with all their words in it, and the most of them.
 function findSets(has, index, usable) {
-  const found = w => has.some(h => near(h, w)), fits = [];
-  for (const s of index) if (usable(s) && !otherNumber(has, s)) {
-    const n = s.ways.findIndex(way => way.every(found)), way = s.ways.filter(w => w.every(found)).sort((a, b) => b.length - a.length)[0];
-    if (way) fits.push({ s, length: way.length, short: n > 0 ? 1 : 0 });
+  const named = meaning(has, index), fits = [];
+  for (const s of index) {
+    const ways = s.ways.filter(way => way.every(w => named.has(w)));
+    if (ways.length && usable(s) && !otherNumber(has, s)) fits.push({ s, length: Math.max(...ways.map(w => w.length)), short: ways[0] === s.ways[0] ? 0 : 1 });
   }
   fits.sort((a, b) => b.length - a.length || a.short - b.short || b.s.g.date.localeCompare(a.s.g.date));
   return fits.filter(f => f.length === fits[0].length);
@@ -213,7 +223,7 @@ export function matchDeck([full, price], index, rate, why = () => {}) {
   const says = /\bcommander\b|\bdecks?\b/.test(t); // some shops only write "Tarkir: Dragonstorm - Mardu Surge"
   // "Precon" without "Commander" is the 60-card kind.
   if (NOT_DECK.test(t) || (/\bprecons?\b/.test(t) && !/\bcommander\b/.test(t))) return why('not a Commander deck'), null;
-  const has = words(title), found = w => has.some(h => near(h, w)), lang = languageOf(title);
+  const has = words(title), named = meaning(has, index), found = w => named.has(w), lang = languageOf(title);
   // The 2011 set called just "Commander" is named by nearly every title, so it cannot be told from one.
   const hasDecks = s => s.decks.length && s.all.some(w => w !== 'commander' && w !== 'deck');
   const edition = /\bcollect(or|ors)\b/.test(t) ? 'collector' : /\bpremium\b/.test(t) ? 'premium' : /\bgame edition\b/.test(t) ? 'game' : '';

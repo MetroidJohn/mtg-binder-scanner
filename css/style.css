@@ -13,7 +13,7 @@ header { flex-wrap:wrap; display:flex; gap:10px; align-items:center; padding:cal
 nav,.filter { display:flex; } nav { flex:1; } nav button { flex:1 1 auto; } nav button,.filter button { border-radius:0; } nav button:first-child,.filter button:first-child { border-radius:10px 0 0 10px; } nav button:last-child,.filter button:last-child { border-radius:0 10px 10px 0; }
 .on { background:var(--text); color:var(--bg); border-color:var(--text); }
 main { max-width:760px; margin:auto; padding:0 12px 24px; }
-.cam { position:relative; height:min(62vh,calc((100vw - 24px)*4/3)); background:#0b120f; border-radius:14px; overflow:hidden; display:grid; place-items:center; }
+.cam { position:relative; height:max(210px,min(62vh,calc((100vw - 24px)*4/3),calc(100dvh - 285px))); background:#0b120f; border-radius:14px; overflow:hidden; display:grid; place-items:center; }
 .cam video { width:100%; height:100%; object-fit:contain; }
 .cam-msg { position:absolute; text-align:center; padding:24px; max-width:340px; }
 .cam { container-type:size; } .guide { position:absolute; width:min(92cqw,88cqh * var(--ratio)); aspect-ratio:var(--ratio); display:grid; grid-template-columns:repeat(var(--cols),1fr); border:1px solid #fffb; border-radius:6px; pointer-events:none; } .guide i { border:1px solid #fff7; }
@@ -27,7 +27,7 @@ main { max-width:760px; margin:auto; padding:0 12px 24px; }
 .scan { text-align:left; width:100%; padding:10px; }
 .scan b { display:block; } .scan>span { color:var(--dim); font-size:14px; } .scan>.ask { color:var(--ask); }
 .slots { display:grid; grid-template-columns:repeat(var(--cols),minmax(0,1fr)); gap:4px; margin-top:8px; }
-.slots>div { border:1px solid var(--ok); border-radius:5px; padding:4px 5px; background:#63c78d2e; min-height:36px; } .slots p { margin:0; font-size:11px; line-height:1.25; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; overflow-wrap:break-word; }
+.slots>div { border:1px solid var(--ok); border-radius:5px; padding:4px 5px; background:#63c78d2e; min-height:36px; } .slots p { margin:0; font-size:11px; line-height:1.25; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; overflow-wrap:break-word; hyphens:auto; hyphenate-limit-chars:9 4 4; }
 .slots .check { border-color:var(--ask); background:#f0a04026; color:var(--ask); } .slots .empty,.slots .behind { border:1px dashed var(--none); background:none; color:var(--dim); }
 dialog { width:min(560px,100vw); max-width:100vw; max-height:100dvh; margin:auto auto 0; border:0; border-radius:18px 18px 0 0; background:var(--bg); color:var(--text); padding:16px 14px calc(16px + env(safe-area-inset-bottom)); }
 dialog::backdrop { background:#000a; }
@@ -41,9 +41,11 @@ dialog::backdrop { background:#000a; }
 .row label input { width:90px; }
 .note { color:var(--dim); font-size:14px; margin:10px 0; }
 .pair { display:flex; gap:12px; } .pair canvas { width:38%; aspect-ratio:63/88; border-radius:6px; background:#0b120f; flex:none; align-self:start; } .pair>div { flex:1; min-width:0; }
+.both>* { flex:1; min-width:0; } .both canvas { width:100%; border-radius:4.5%; } .both.big>:not(button) { display:none; }
 .opts { display:grid; gap:6px; } .opt { display:flex; gap:10px; align-items:center; text-align:left; padding:6px; width:100%; } .opt img { width:38px; border-radius:3px; } .opt small { color:var(--dim); display:block; }
 .step { display:flex; align-items:center; gap:14px; justify-content:space-between; padding:8px 0; } .step output { min-width:24px; text-align:center; font-weight:600; } .step div { display:flex; align-items:center; gap:8px; }
 .sum { display:flex; justify-content:space-between; align-items:center; gap:12px; } .filter { margin:8px 0; } .filter button { flex:1; }
+.exports { display:grid; gap:6px; flex:none; } .exports button { padding:6px 14px; } #csv { color:var(--dim); font-size:14px; min-height:36px; }
 .sum b { display:block; } .rate { color:var(--dim); font-size:14px; } .rate button { white-space:nowrap; }
 .price { font-weight:600; font-size:14px; margin-top:auto; }
 .store { margin-top:14px; border-top:1px solid var(--line); padding-top:12px; display:grid; gap:8px; } .store h3 { margin:0; font-size:16px; } .store .note { margin:0; }

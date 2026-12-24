@@ -1,7 +1,7 @@
 // node --test beta/test/anyset.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { choosePrints, samePage, setsOn, addCard } from '../js/anyset.js';
+import { choosePrints, samePage, likest, seenThrough, setsOn, addCard } from '../js/anyset.js';
 
 const print = (set, num, more = {}) => ({ id: `${set}-${num}`, set, sn: set.toUpperCase(), num: String(num), name: `Card ${num}`, normal: true, rel: '2020-01-01', ...more });
 const pocket = (prints, status = 'sure') => ({ status, prints }), picked = (pockets, more) => choosePrints(pockets, more).map(r => r && `${r.card.id}${r.others ? ` +${r.others}` : ''}`);
@@ -37,6 +37,24 @@ test('the same page scanned again', () => {
   assert.ok(samePage(fixed, page('abcdefghi')), 'the same photo again after corrections'); assert.ok(samePage(page('abcdefghi'), fixed));
   const guess = page('a????????'); guess.slots.forEach((x, i) => { if (i) x.candidates = [{ card: 'q', score: .5 }, { card: 'abcdefghi'[i], score: .4 }]; }); assert.ok(samePage(page('abcdefghi'), guess), 'a dark photo in which the right cards are among the guesses');
   const named = (p, set) => ({ ...p, slots: p.slots.map(x => ({ ...x, card: x.card && set + x.card })), cards: [...'abcdefghi'].map(c => ({ id: set + c, name: `Card ${c}` })) }); assert.ok(samePage(named(page('abcdefghi'), 'x-'), named(page('abcdefghi'), 'y-')), 'the same cards, taken for those of another set'); assert.ok(samePage(page('a', [1, 1]), page('a', [1, 1])), 'but it is for a single card'); assert.ok(!samePage(page('abcdefghi'), page('.........'))); assert.ok(!samePage(page('abcdefghi'), page('abcdefghi', [4, 3])));
+});
+
+test('two pages in a row, the first with empty pockets through which the second shows', () => {
+  const cards = [...'abcdefghijklmnopqrstu'].map(x => ({ id: x, name: `Card ${x}` })), sheet = (text, more = {}) => ({ cards, ...more, slots: [...text].map(x => x === '.' ? { status: 'empty', card: null } : { status: 'sure', card: x, contrast: more.contrast }) });
+  const full = sheet('abcdefghi', { no: 2 }), few = sheet('xyzdefghi', { no: 1 });
+  assert.equal(samePage(few, full), 0, 'three cards of its own are not the page behind it'); assert.ok(samePage({ ...few, no: 7 }, full) > 0, 'scanned much later, it is the page with three new cards');
+  assert.deepEqual(seenThrough(few, full), [3, 4, 5, 6, 7, 8]); assert.deepEqual(seenThrough(full, sheet('jklmnopqr', { no: 3 })), []);
+  assert.ok(samePage(sheet('abcdefghx', { no: 1, contrast: .5 }), sheet('abcdefghi', { no: 2, contrast: .55 })) > 0, 'one card changed, the others just as clear');
+  assert.equal(samePage(sheet('abcdefghx', { no: 1, contrast: .3 }), sheet('abcdefghi', { no: 2, contrast: .55 })), 0, 'the others paler: seen through');
+  assert.equal(likest([few, full], sheet('abcdefgh.', { no: 5 })), full, 'the page that is most like it, not the first'); assert.equal(likest([sheet('jklmnopqr')], full), null); assert.equal(likest([], full), null);
+  const mine = sheet('abcdefghi', { no: 1 }); mine.slots[4].byHand = true; assert.deepEqual(seenThrough(mine, sheet('jkcmepqrs', { no: 2 })), [2], 'not where you said what it is');
+  assert.deepEqual(seenThrough(sheet('aaaabbbbc', { no: 1 }), sheet('aaadddddc', { no: 2 })), [8], 'four of a kind are no accident'); assert.deepEqual(seenThrough(sheet('a'), sheet('a')), [], 'single cards');
+  const next = sheet('jklmnopqr', { no: 2 }); Object.assign(next.slots[0], { status: 'behind', card: null, behind: 'a' }); assert.deepEqual(seenThrough(full, next), [0], 'seen through both');
+});
+
+test('two poor photos of one page: only guesses, but the same ones', () => {
+  const cards = [...'abcdefghi'].map(x => ({ id: x, name: `Card ${x}` })), dim = text => ({ cards, slots: [...text].map(x => ({ status: 'check', card: x, candidates: [{ card: x, score: .4 }] })) });
+  assert.ok(samePage(dim('abcdefghi'), dim('abcdeihgf')) > 0); assert.equal(samePage(dim('abcdefghi'), dim('abciiihgf')), 0, 'too few in common');
 });
 
 test('names of the sets on a page', () => {

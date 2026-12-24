@@ -57,7 +57,7 @@ const front = ({ day, address, about }) => `<!DOCTYPE html>
 <p>${safe(about)}, saved on ${safe(day)}.</p>
 <p>To get them back, on this phone or another one:</p>
 <ol>
-<li>Open <a href="${safe(address)}">Binder Scanner</a>.</li>
+<li>Open <a href="${safe(address)}">Mega Scanner 9000</a>.</li>
 <li>Tap Cards, then Backup, then Load a backup.</li>
 <li>Choose this file.</li>
 </ol>
@@ -145,7 +145,7 @@ export function restore(here, saved, replace) {
   if (replace) return { sets, scans, owned: saved.owned };
   const stay = here.scans.map(s => fit(s, 'mine'));
   const page = s => [s.set, s.start, gridOf(s)].join(), ids = new Set(stay.map(s => s.id)), pages = new Set(stay.filter(s => s.start != null && s.startSure).map(page)), mine = new Map(here.owned.map(o => [o.id, o]));
-  const more = scans.filter(s => !ids.has(s.id) && !(s.startSure && pages.has(page(s))) && !(s.set === ANY && stay.some(o => o.set === ANY && samePage(o, s))));
+  const more = scans.filter(s => !ids.has(s.id) && !(s.startSure && pages.has(page(s))) && !(s.set === ANY && stay.some(o => o.set === ANY && samePage(o, s) > 0)));
   // Pages without a set are numbered as they come
   let last = Math.max(0, ...stay.map(s => s.no || 0));
   const come = more.map(s => s.set === ANY && stay.some(o => o.set === ANY && o.no === s.no) ? { ...s, no: ++last } : s);
@@ -157,6 +157,11 @@ export function restore(here, saved, replace) {
   for (const id of both) {
     const m = mine.get(id), o = saved.owned.find(o => o.id === id), now = owned.get(id) || m, n = o ? Math.min(pockets.get(id), copies(m) + copies(o)) - copies(now) : 0, kind = o?.f && !o.n ? 'f' : 'n';
     if (n > 0) owned.set(id, { ...now, [kind]: now[kind] + n });
+  }
+  // Copies counted from a page that had been removed here are not loose any more if that page comes back (see setCount in app.js).
+  for (const s of come) for (const x of s.slots) {
+    const id = typeof x.added === 'number' ? lists.get(s.set)?.use.cards[x.added]?.id : x.added, o = owned.get(id) || mine.get(id);
+    if (o?.loose) { const { loose, ...rest } = o; owned.set(id, loose > 1 ? { ...rest, loose: loose - 1 } : rest); }
   }
   return { sets, scans: [...stay.filter((s, i) => s !== here.scans[i]), ...come], owned: [...owned.values()] };
 }

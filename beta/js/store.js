@@ -1,5 +1,6 @@
-// This is the beta: a copy of the app to try new things in. The real app is at the same address, so it could see and change the
-// same data. That is why the beta has databases and settings of its own, under another name.
+// Mega Scanner 9000 began as the beta of Binder Scanner (github.com/MetroidJohn/mtg-binder-scanner). Both are at metroidjohn.github.io,
+// where they could see each other's data, so each has databases and settings of its own. These have kept the name from back then,
+// because the cards scanned with the beta are in them.
 const NAME = 'beta', PRE = 'beta:';
 export const settings = {
   get: k => localStorage.getItem(PRE + k), set: (k, v) => localStorage.setItem(PRE + k, v), remove: k => localStorage.removeItem(PRE + k),

@@ -46,11 +46,11 @@ Tapping a card also looks up its current price and stock at Face to Face Games (
 - Empty pockets are see-through. A card from a later page showing through is recognised as such, and the pocket counts as missing.
 - Scanning a page twice never adds copies, and never removes cards you already have. The better photo of each card is kept, and so are your own corrections (`js/pages.js`).
 
-## Beta
+## Mega Scanner 9000
 
-`beta/` is a copy of the app to try new things in, at https://metroidjohn.github.io/mtg-binder-scanner/beta/. It has cards and settings of its own (see the top of `beta/js/store.js`), so nothing done there touches the real app. What proves itself there moves to the main folder.
+`beta/` is the next app, Official MetroidJohn's Mega Scanner 9000, at https://metroidjohn.github.io/mtg-binder-scanner/beta/ until it moves to an address of its own. It has cards and settings of its own (see the top of `beta/js/store.js`), so nothing done there touches this app.
 
-What it can do that the app cannot:
+What it can do that this app cannot:
 
 - **Any set.** Finds out by itself which set each card is from, on pages with cards from different sets too, and adds them all to the collection. With a set open, cards of other sets on its pages are found as well.
 - **Single cards**, and a camera view that fills the screen, with a button for the phone's flashlight.
@@ -68,6 +68,10 @@ To know a card without being told its set, the phone needs something to compare 
 4. `js/anyset.js` picks the set where a picture was printed in several: the one that the rest of the page is from, else one you already have cards of, else the newest. Then `js/which.js` compares the photo with the official pictures of those printings, mostly the set symbol and the line at the bottom, and corrects it. Tap a card to change it.
 
 Single cards are found by nets of their own, `js/single.js` with `js/single.bin`, whichever way round the card lies.
+
+### How it counts
+
+On pages without a set, every pocket is a copy of its own. A card that is in the same pocket of two pages scanned in a row is the later one showing through an empty pocket, so it counts once. The same page scanned again is not counted again, and a card that turns out to be another one is taken back. `js/anyset.js` decides what is the same page, and `record` and `takeBack` in `js/app.js` do the counting.
 
 ## Running it
 

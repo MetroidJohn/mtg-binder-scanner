@@ -36,6 +36,7 @@ export function merge(old, next) {
       same();
       if (o.seen != null && !(likeness(x) >= .5)) x.seen = o.seen;
     } else if (o.status === 'sure' && x.status === 'check' && !other(o.card)) same();
+    else if (o.byHand && o.status === 'sure' && x.status === 'sure' && x.card === o.card) x.byHand = true;
     else if (o.status === 'sure' && x.status === 'empty' && poor) same();
     // So that a card this page added by mistake can still be taken back. Never when another card is in the pocket now.
     // On a page without a set, where each pocket stands for one copy, that copy goes when another card is there.

@@ -33,19 +33,35 @@ export function choosePrints(pockets, { home = null, mine = new Set() } = {}) {
 
 // Is this the same page, scanned again? Without an order to go by, it is if the same cards are in the same pockets. Only names count,
 // because you may have chosen another set for a card, and what the app read counts as well as what you made of it. A pocket that one of
-// the photos does not show clearly can only speak for it. Both pages have their cards in `cards`.
+// the photos does not show clearly can only speak for it. Both pages have their cards in `cards`. Returns how alike they are, 0 for
+// different pages.
 export function samePage(a, b) {
-  if ((a.grid || [3, 3]).join() !== (b.grid || [3, 3]).join()) return false;
-  const names = new Map([...a.cards || [], ...b.cards || []].map(c => [c.id, c.name.split(' // ')[0]])), name = id => names.get(id) || id;
+  if ((a.grid || [3, 3]).join() !== (b.grid || [3, 3]).join()) return 0;
+  const names = new Map([...a.cards || [], ...b.cards || []].map(c => [c.id, c.name.split(' // ')[0]])), name = id => names.get(id) || id, ratios = [];
   const said = x => [x.status === 'sure' ? x.card : null, x.byHand ? x.candidates?.[0]?.card : null].filter(id => id != null).map(name), guess = x => (x.candidates || []).slice(0, 3).map(c => name(c.card));
-  let same = 0, other = 0;
+  let same = 0, other = 0, alike = 0;
   a.slots.forEach((x, i) => {
     const y = b.slots[i], p = said(x), q = said(y);
-    if (p.length && q.length) p.some(n => q.includes(n)) ? same++ : other++;
+    if (!p.length && !q.length) { if (x.status === 'check' && y.status === 'check' && guess(x)[0] === guess(y)[0]) alike++; return; } // not clear on either, but the best guess is the same
+    if (p.length && q.length) { if (!p.some(n => q.includes(n))) return other++; same++; if (x.contrast && y.contrast) ratios.push(Math.log(x.contrast / y.contrast)); }
     else if (p.some(n => guess(y).includes(n)) || q.some(n => guess(x).includes(n))) same++;
   });
+  // Two photos in a row: a page with many empty pockets shows most of the page behind it. So then only one card may differ, and the others
+  // have to be about as clear on both, because through a pocket a card looks paler.
+  if (other && Math.abs(a.no - b.no) === 1 && (other > 1 || !(Math.abs(ratios.sort((x, y) => x - y)[ratios.length >> 1]) < .22))) return 0;
   const alone = s => s.slots.filter(x => said(x).length).length === 1;
-  return same >= (same + other) * .6 && (same > 1 || (same === 1 && alone(a) && alone(b)));
+  return same >= (same + other) * .6 && (same > 1 || alike > a.slots.length / 2 || (same === 1 && alone(a) && alone(b))) ? same + alike - other : 0;
+}
+// The one of these pages that is most like `s`, or null.
+export const likest = (pages, s) => pages.map(o => [o, samePage(o, s)]).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+
+// Through an empty pocket you see the card of the page behind it. So if the same card is in the same pocket of a page and of the one that
+// was scanned after it, it is there only once, on the later one. But a card that is on the page more than once is no accident.
+// Returns the empty pockets of `page`.
+export function seenThrough(page, next) {
+  if ((page.grid || [3, 3]).join() !== (next.grid || [3, 3]).join() || page.slots.length < 2) return [];
+  const names = new Map([...page.cards || [], ...next.cards || []].map(c => [c.id, c.name.split(' // ')[0]])), name = id => names.get(id) || id, here = page.slots.map(x => x.status === 'sure' ? name(x.card) : null);
+  return page.slots.flatMap((x, i) => { const y = next.slots[i], there = y.status === 'sure' ? y.card : y.status === 'behind' ? y.behind : null; return here[i] != null && !x.byHand && there != null && here[i] === name(there) && here.indexOf(here[i]) === here.lastIndexOf(here[i]) ? [i] : []; });
 }
 
 // What a page without a set is called: the names of its sets, the most frequent first.

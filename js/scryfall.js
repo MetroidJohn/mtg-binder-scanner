@@ -34,6 +34,20 @@ const toPrices = cards => Object.fromEntries(cards.map(({ id, prices: p = {}, tc
   [id, [...[p.usd, p.usd_foil ?? p.usd_etched].map(v => v == null ? null : +v), tcg ?? etched ?? null]]));
 export const fetchPrices = async code => toPrices(await fetchCards(code));
 
+// TCGplayer's lowest listings, as { TCGplayer id: [regular, foil] } in US dollars. tools/lowest_prices.py saves
+// them to this repository's `prices` branch once a day, in files of 1000 ids.
+export async function fetchLowest(ids) {
+  const files = [...new Set(ids.map(i => Math.floor(i / 1000)))];
+  const parts = await Promise.all(files.map(async n => {
+    const r = await fetch(`https://raw.githubusercontent.com/MetroidJohn/mtg-binder-scanner/prices/low/${n}.json`);
+    if (r.status === 404) return {};
+    if (!r.ok) throw new Error('Could not load the lowest prices.');
+    return r.json();
+  }));
+  const all = Object.assign({}, ...parts);
+  return Object.fromEntries(ids.filter(i => all[i]).map(i => [i, all[i]]));
+}
+
 // Canadian dollars per US dollar, from the European Central Bank's daily rates.
 export async function fetchRate() {
   const { rates, date } = await (await fetchOk('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CAD')).json();

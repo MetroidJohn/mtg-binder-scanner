@@ -1,5 +1,5 @@
 import * as db from './store.js';
-import { listSets, downloadSet, fetchPrices, fetchRate } from './scryfall.js';
+import { listSets, downloadSet, fetchPrices, fetchRate, fetchLowest } from './scryfall.js';
 import { lookUp, searchUrl } from './facetoface.js';
 import { apply, slotCentre, CARD_W, CARD_H } from './recognize.js';
 
@@ -34,7 +34,7 @@ async function record(slot, pos) {
 // Kept in localStorage per set as { at, usd: { card id: [regular, foil, TCGplayer id] } } and refreshed daily, like Scryfall's own prices.
 const DAY = 864e5, read = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* storage full: prices just reload next time */ } };
-let rate = read('rate'), prices = null;
+let rate = read('rate'), prices = null, lowest = null;
 const cad = v => v == null || !rate ? null : v * rate.cad;
 const money = v => v == null ? 'No price' : v.toLocaleString('en-CA', { style: 'currency', currency: 'CAD' });
 const each = (c, foil) => cad(prices?.usd[c.id]?.[foil ? 1 : 0]);
@@ -52,6 +52,12 @@ async function refreshPrices(force) {
     old(rate) ? fetchRate().then(v => save('rate', rate = { ...v, at: Date.now() })) : null,
     old(prices) || Object.values(prices.usd)[0]?.length < 3 ? fetchPrices(code).then(usd => { const v = { at: Date.now(), usd }; save('prices:' + code, v); if (set.code === code) prices = v; }) : null]);
   drawCards();
+  const ids = Object.values(prices?.usd || {}).map(v => v[2]).filter(Boolean);
+  if (set.code === code && ids.length && (old(lowest) || !Object.keys(lowest.usd).length)) {
+    // Optional extra: if it cannot load, the market price still shows.
+    const usd = await fetchLowest(ids).catch(() => null);
+    if (usd) { const v = { at: Date.now(), usd }; save('lowest:' + code, v); if (set.code === code) lowest = v; }
+  }
   if (r.status === 'rejected' || p.status === 'rejected') { if (force || !rate || !prices) toast('Could not update prices. Check your connection.'); } else if (force) toast('Prices updated.');
 }
 
@@ -179,12 +185,16 @@ function counts(c) {
 
 const CONDITIONS = { NM: 'Near mint', PL: 'Played' };
 const link = (href, ...kids) => el('a', { href, target: '_blank', rel: 'noopener', className: 'offer' }, ...kids);
+const section = (...kids) => el('section', { className: 'store' }, ...kids);
 function tcgplayer(c) {
   const [n, f, id] = prices?.usd[c.id] || [];
-  const line = (name, v) => v == null ? null : el('span', { textContent: `${name} ${rate ? `${money(cad(v))} ` : ''}(US$${v.toFixed(2)})` });
-  const lines = [line('Regular', n), line('Foil', f)].filter(Boolean);
-  return el('section', { className: 'store' }, el('h3', { textContent: 'TCGplayer market price' }),
-    link(id ? `https://www.tcgplayer.com/product/${id}` : `https://www.tcgplayer.com/search/magic/product?q=${encodeURIComponent(c.name)}`, ...(lines.length ? lines : [el('span', { textContent: 'No price' })])));
+  const both = v => `${rate ? `${money(cad(v))} ` : ''}(US$${v.toFixed(2)})`, low = lowest?.usd[id] || [];
+  const line = (name, market, cheapest) => market == null && cheapest == null ? [] : [el('b', { textContent: name }),
+    ...(cheapest == null ? [] : [el('span', { className: 'in', textContent: `Lowest ${both(cheapest)}` })]), ...(market == null ? [] : [el('span', { textContent: `Market ${both(market)}` })])];
+  const lines = [...line('Regular', n, low[0]), ...line('Foil', f, low[1])];
+  return section(el('h3', { textContent: 'TCGplayer' }),
+    link(id ? `https://www.tcgplayer.com/product/${id}` : `https://www.tcgplayer.com/search/magic/product?q=${encodeURIComponent(c.name)}`, ...(lines.length ? lines : [el('span', { textContent: 'No price' })])),
+    low.some(v => v != null) ? el('p', { className: 'note', textContent: 'Lowest is roughly the cheapest listing, whatever its condition, before shipping. Updated daily.' }) : null);
 }
 function store(c) {
   const box = el('section', { className: 'store' }, el('h3', { textContent: 'Face to Face Games' }));
@@ -253,7 +263,7 @@ async function pickSet(s) {
   dlg.close(); await useSet(full);
 }
 async function useSet(full) {
-  set = full; localStorage.set = full.code; prices = read('prices:' + full.code);
+  set = full; localStorage.set = full.code; prices = read('prices:' + full.code); lowest = read('lowest:' + full.code);
   worker.postMessage({ code: full.code, entries: full.entries });
   scans = (await db.all('scans')).filter(s => s.set === full.code).sort((a, b) => b.id - a.id);
   $('setBtn').textContent = full.name; $('pick').disabled = false;

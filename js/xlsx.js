@@ -1,4 +1,4 @@
-// Writes the collection as an Excel file: its whole value at the top, then the cards you own, set by set.
+// Writes the collection as a spreadsheet: its whole value at the top, then a line per set that drops down the cards you own from it.
 // An .xlsx file is a zip of small XML files; both are simple enough to write here without a library.
 // Totals are formulas, so they follow if a number is changed. Each also carries its result, for apps that only preview.
 
@@ -15,11 +15,11 @@ export function collectionSheet(sets, title, note) {
     const lines = s.cards.map(c => {
       const row = r++, worth = c.each == null ? '' : cents(c.count * c.each);
       n += c.count; sum += worth || 0;
-      return `<row r="${row}" outlineLevel="1">${/^\d+$/.test(c.num) ? N(`A${row}`, +c.num, S.number) : T(`A${row}`, c.num, S.number)}${T(`B${row}`, c.name, S.text)}${N(`C${row}`, c.count, S.count)}`
+      return `<row r="${row}" hidden="1" outlineLevel="1">${/^\d+$/.test(c.num) ? N(`A${row}`, +c.num, S.number) : T(`A${row}`, c.num, S.number)}${T(`B${row}`, c.name, S.text)}${N(`C${row}`, c.count, S.count)}`
         + `${c.each == null ? T(`D${row}`, 'no price', S.none) : N(`D${row}`, cents(c.each), S.money)}${F(`E${row}`, `IF(ISNUMBER(D${row}),C${row}*D${row},"")`, worth, S.money)}</row>`;
     });
     heads.push(head); merged.push(`A${head}:B${head}`); copies += n; value += sum;
-    rows.push(`<row r="${head}" ht="20" customHeight="1">${T(`A${head}`, s.name, S.set)}${E(S.set, `B${head}`)}${F(`C${head}`, `SUM(C${first}:C${r - 1})`, n, S.setCount)}${E(S.set, `D${head}`)}${F(`E${head}`, `SUM(E${first}:E${r - 1})`, cents(sum), S.setMoney)}</row>`, ...lines);
+    rows.push(`<row r="${head}" ht="24" customHeight="1" collapsed="1">${T(`A${head}`, s.name, S.set)}${E(S.set, `B${head}`)}${F(`C${head}`, `SUM(C${first}:C${r - 1})`, n, S.setCount)}${E(S.set, `D${head}`)}${F(`E${head}`, `SUM(E${first}:E${r - 1})`, cents(sum), S.setMoney)}</row>`, ...lines);
   }
   const all = (ref, col, v, style) => F(ref, heads.map(h => col + h).join('+') || '0', v, style);
   // The total is at the top left and stays in view, so that it is the first thing seen on a phone.
@@ -50,7 +50,7 @@ const rels = list => `${XML}<Relationships xmlns="http://schemas.openxmlformats.
 // Each style is [font, fill, border, number format, horizontal, wrap, indent]; S gives their positions in the file.
 const LOOKS = { plain: [0, 0, 0, 0], text: [0, 0, 1, 0, 'left', 0, 1], number: [0, 0, 1, 0, 'right'], count: [0, 0, 1, 1, 'right'], money: [0, 0, 1, 164, 'right'], none: [3, 0, 1, 0, 'right'],
   title: [4, 2, 0, 0], total: [1, 2, 0, 164, 'left'], cards: [4, 2, 0, 165, 'right'], note: [3, 0, 0, 0, 'left', 1], head: [2, 0, 2, 0, 'left', 0, 1], headRight: [2, 0, 2, 0, 'right'],
-  set: [2, 3, 0, 0], setCount: [2, 3, 0, 1, 'right'], setMoney: [2, 3, 0, 164, 'right'] };
+  set: [2, 3, 3, 0], setCount: [2, 3, 3, 1, 'right'], setMoney: [2, 3, 3, 164, 'right'] };
 const S = Object.fromEntries(Object.keys(LOOKS).map((k, i) => [k, i]));
 function styles() {
   const font = (size, color, bold) => `<font>${bold ? '<b/>' : ''}<sz val="${size}"/><color rgb="FF${color}"/><name val="Arial"/><family val="2"/></font>`, fill = c => `<fill><patternFill patternType="solid"><fgColor rgb="FF${c}"/><bgColor indexed="64"/></patternFill></fill>`;
@@ -58,7 +58,7 @@ function styles() {
   return `${XML}<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="2"><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/><numFmt numFmtId="165" formatCode="[=1]0&quot; card&quot;;#,##0&quot; cards&quot;"/></numFmts>`
     + `<fonts count="5">${font(11, '1B1F1D')}${font(20, 'FFFFFF', 1)}${font(11, '1B1F1D', 1)}${font(9, '5F6B65')}${font(11, 'FFFFFF')}</fonts>`
     + `<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fill('1F6B46')}${fill('DCEFE4')}</fills>`
-    + `<borders count="3">${border()}${border('hair', 'C9D3CD')}${border('thin', '1F6B46')}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`
+    + `<borders count="4">${border()}${border('hair', 'C9D3CD')}${border('thin', '1F6B46')}${border('thin', '8FBFA5')}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`
     + `<cellXfs count="${Object.keys(LOOKS).length}">${Object.values(LOOKS).map(([f, l, b, n, h, w, i]) => `<xf numFmtId="${n}" fontId="${f}" fillId="${l}" borderId="${b}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"${h ? ` horizontal="${h}"` : ''}${w ? ' wrapText="1"' : ''}${i ? ' indent="1"' : ''}/></xf>`).join('')}</cellXfs>`
     + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
 }

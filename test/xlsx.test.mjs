@@ -33,3 +33,10 @@ test('card names cannot damage the file', async () => {
   assert.match(await part(collectionSheet(SETS, 'title', 'note'), 'xl/sharedStrings.xml'), /R&amp;D's &lt;Secret&gt; "Lair"/);
   assert.match(await part(collectionSheet([], 'title', 'nothing yet'), 'xl/worksheets/sheet1.xml'), /<f>0<\/f><v>0<\/v>/);
 });
+
+test('each set is one line that drops down its cards', async () => {
+  const s = await part(collectionSheet(SETS, 'title', 'note'), 'xl/worksheets/sheet1.xml'), row = n => new RegExp(`<row r="${n}"([^>]*)>`).exec(s)[1];
+  assert.match(s, /<outlinePr summaryBelow="0"\/>/, 'the + belongs to the line above the cards');
+  for (const n of [5, 7]) { assert.match(row(n), /collapsed="1"/); assert.doesNotMatch(row(n), /hidden|outlineLevel/); }
+  for (const n of [6, 8, 9, 10]) assert.match(row(n), /hidden="1" outlineLevel="1"/);
+});

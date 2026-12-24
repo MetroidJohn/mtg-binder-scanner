@@ -544,8 +544,8 @@ async function exportExcel() {
     }) })), dates = library.sets.map(s => readPrices('prices:' + s.code)?.at).filter(Boolean);
     const worthNote = rate && dates.length ? `Worth is TCGplayer\u2019s market price on ${day(Math.min(...dates))}, in Canadian dollars at $1 US = $${rate.cad.toFixed(4)}. It is a guide, not an offer to buy.` : 'Prices could not be loaded, so this file has none.';
     const file = `My Magic collection ${new Date().toLocaleDateString('en-CA')}.xlsx`;
-    download(collectionSheet(sets, `My whole collection, ${day(Date.now())}`, `${worthNote} Change a number under \u201cI own\u201d and the totals follow.`), file);
-    show('Spreadsheet saved', null, el('p', { textContent: `Look for \u201c${file}\u201d in your Downloads. It opens in Google Sheets, so you do not need Excel.` }),
+    download(collectionSheet(sets, `My whole collection, ${day(Date.now())}`, `Tap the + beside a set to drop down its cards. ${worthNote} Change a number under \u201cI own\u201d and the totals follow.`), file);
+    show('Spreadsheet saved', null, el('p', { textContent: `Look for \u201c${file}\u201d in your Downloads. It opens in Google Sheets, so you do not need Excel. Tap the + beside a set to drop down its cards.` }),
       el('h3', { textContent: 'On your phone' }), el('p', { textContent: 'You need the free Google Sheets app, so install it first if you do not have it. Then tap the file in your Downloads. If you are asked, choose Sheets.' }),
       el('h3', { textContent: 'On a computer' }), el('ol', {}, el('li', { textContent: 'On your phone, open the Google Drive app, tap New (+), then Upload, and pick the file.' }), el('li', { textContent: 'On the computer, go to drive.google.com and double-click the file. It opens in your browser.' })),
       link('https://drive.google.com/drive/my-drive', 'Open Google Drive'));

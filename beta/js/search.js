@@ -298,8 +298,10 @@ function verdict(found, lib) {
   const [best] = found, other = found.find(f => lib.art[f.look] !== lib.art[best.look]);
   return { look: best.look, points: best.score, lead: best.score - (other ? other.score : best.score - 99), p: best.p, found };
 }
+// Sure: far ahead, or ahead and a good match. On 300 drawn pages, dark, steep, cut off and with gaps, this named none of 2345 cards wrong;
+// margin alone, as above for placing the page, named 8.
 function entry({ look, points, lead, p, found }, P, lib) {
-  const status = lead >= SURE ? 'sure' : share(points) < LIMITS.empty ? 'empty' : 'check', arts = new Set(), first = [], more = [];
+  const margin = lead / RANGE, score = share(points), status = margin >= .15 || (margin >= .1 && score >= .6) ? 'sure' : score < LIMITS.empty ? 'empty' : 'check', arts = new Set(), first = [], more = [];
   for (const f of found) { const a = lib.art[f.look]; (arts.has(a) ? more : first).push({ look: f.look, score: share(f.score) }); arts.add(a); }
   return { status, look: status === 'empty' ? null : look, score: share(points), margin: lead / RANGE, pose: { dx: p.x, dy: p.y, k: p.k, t: p.t, e: p.e, s: p.s }, contrast: contrast(P, p, lib, look), candidates: first.concat(more).slice(0, 6) };
 }

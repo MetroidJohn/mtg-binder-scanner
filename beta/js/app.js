@@ -204,7 +204,7 @@ async function file(r, photo, grid, home) {
     doubt(s.start, s.slots);
     // Pockets that hold no card of this set, but one of another
     for (const [i, x] of Object.entries(r.found || {})) {
-      const [y] = named([x], home, know), at = y.card == null ? -1 : set.cards.findIndex(c => c.id === y.card), was = s.slots[i];
+      const [y] = named([{ ...x, expected: set.cards[s.slots[i].expected]?.id }], home, know), at = y.card == null ? -1 : set.cards.findIndex(c => c.id === y.card), was = s.slots[i];
       if (y.status === 'sure') Object.assign(was, at >= 0 ? { status: 'sure', card: at } : { ...y, expected: was.expected });
     }
   }

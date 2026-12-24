@@ -9,20 +9,23 @@ export const ANY = 'any';
 
 // Which printing is it? The same picture often appears in several sets, and a photo of a page does not show which one it is.
 // So: the set of the page if it has the card, else the set that the other cards on the page are from, else one you already have
-// cards from, else the newest.
-// pockets: [{ status, prints }], where `prints` are the printings that look like this, likeliest first, or none.
+// cards from, else the newest. A set can have the same picture twice, as a regular card and as a special foil, which a photo does not
+// show either: then the card that belongs in the pocket, if that is known, else the regular one.
+// pockets: [{ status, prints, expected }], where `prints` are the printings that look like this, likeliest first, or none, and `expected`
+// is the id of the card that belongs there.
 // Returns for each pocket null or { card, others }: `others` says how many more sets it could just as well be from.
 export function choosePrints(pockets, { home = null, mine = new Set() } = {}) {
   const usual = pockets.map(x => { const p = x?.prints || [], n = p.filter(c => c.normal); return n.length ? n : p; });
-  const setsOf = l => new Set(l.map(c => c.set)), votes = new Map();
+  const setsOf = l => new Set(l.map(c => c.set)), votes = new Map(), regular = c => (c.finishes || ['nonfoil']).includes('nonfoil') ? 0 : 1;
+  const from = (l, set, expected) => { const own = l.filter(c => c.set === set); return own.find(c => c.id === expected) || own.sort((a, b) => regular(a) - regular(b) || order(a, b))[0]; };
   usual.forEach((l, i) => { const s = setsOf(l); if (s.size === 1 && pockets[i].status === 'sure') votes.set(l[0].set, (votes.get(l[0].set) || 0) + 1); });
   return usual.map((l, i) => {
     if (!l.length) return null;
-    const all = pockets[i].prints, own = home && all.find(c => c.set === home);
+    const { prints: all, expected } = pockets[i], own = home && from(all, home, expected);
     if (own) return { card: own, others: 0 };
     const near = [...setsOf(all)].filter(s => votes.get(s) >= 2).sort((a, b) => votes.get(b) - votes.get(a))[0];
-    if (near) return { card: all.find(c => c.set === near), others: 0 };
-    const had = [...setsOf(l)].filter(s => mine.has(s)), card = had.length ? l.find(c => c.set === had[0]) : l[0];
+    if (near) return { card: from(all, near, expected), others: 0 };
+    const had = [...setsOf(l)].filter(s => mine.has(s)), card = from(l, had[0] || l[0].set, expected);
     return { card, others: setsOf(l).size - 1 };
   });
 }

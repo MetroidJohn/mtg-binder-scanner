@@ -14,6 +14,14 @@ test('which printing it is', () => {
   assert.deepEqual(picked([pocket([print('new', 5), print('old', 7), print('mid', 2)])], { mine: new Set(['old']) }), ['old-7 +2'], 'a set you have cards from, but not for certain');
 });
 
+test('the same picture twice in a set: the regular card, unless the other one belongs there', () => {
+  const plains = pocket([print('tmt', 305, { finishes: ['foil'] }), print('tmt', 191, { finishes: ['nonfoil', 'foil'] })]), twice = pocket([print('tmt', 20), print('tmt', 9)]);
+  assert.deepEqual(picked([plains]), ['tmt-191'], 'however they are listed'); assert.deepEqual(picked([plains], { home: 'tmt' }), ['tmt-191']); assert.deepEqual(picked([plains], { mine: new Set(['tmt']) }), ['tmt-191']);
+  assert.deepEqual(picked([plains, pocket([print('tmt', 1)]), pocket([print('tmt', 2)])]), ['tmt-191', 'tmt-1', 'tmt-2']); assert.deepEqual(picked([twice]), ['tmt-9'], 'the lower number, if both are regular');
+  assert.deepEqual(picked([{ ...plains, expected: 'tmt-305' }], { home: 'tmt' }), ['tmt-305'], 'the page is in order, and the foil is next'); assert.deepEqual(picked([{ ...plains, expected: 'tmt-77' }], { home: 'tmt' }), ['tmt-191']);
+  assert.deepEqual(picked([pocket([print('tmt', 305, { finishes: ['foil'] })])]), ['tmt-305'], 'when there is no other');
+});
+
 test('the other cards on the page say which set it is', () => {
   const both = pocket([print('new', 5), print('old', 7)]);
   assert.deepEqual(picked([both, pocket([print('old', 1)]), pocket([print('old', 2)])]), ['old-7', 'old-1', 'old-2']);

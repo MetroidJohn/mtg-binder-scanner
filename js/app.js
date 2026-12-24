@@ -3,6 +3,8 @@ import { listSets, downloadSet, fetchPrices, fetchRate, fetchLowest, fetchBoxes,
 import { lookUp, lookUpBox, lookUpDeck, boxName, searchUrl, slug } from './facetoface.js';
 import { collectionSheet } from './xlsx.js';
 import { collectionPage } from './page.js';
+import { shows, quality, merge, doubt } from './pages.js';
+import { relight, poor } from './light.js';
 import { SHOPS, FACE_TO_FACE, delivered, readShop, bySet, indexSets, matchShop, deckTitle } from './boxshops.js';
 import { apply, slotCentre, CARD_W, CARD_H } from './recognize.js';
 
@@ -25,11 +27,12 @@ async function setCount(card, n, f) {
   const o = { id: card.id, set: homeOf(card).code, n: Math.max(0, n), f: Math.max(0, f) };
   if (o.n + o.f) { owned.set(card.id, o); await db.put('owned', o); } else { owned.delete(card.id); await db.del('owned', card.id); }
 }
-// A scan adds a card only if it was not owned yet, so scanning a page twice never double counts.
+// A scan adds a card only if it was not owned yet, so scanning a page twice never double counts. If a pocket turns out to hold
+// something else, the card it added goes again, unless another pocket has it too.
 async function record(slot, pos) {
   if (slot.added != null && slot.added !== pos) {
-    const c = set.cards[slot.added], o = owned.get(c.id);
-    if (o && o.n + o.f === 1) await setCount(c, 0, 0);
+    const c = set.cards[slot.added], o = owned.get(c.id), elsewhere = scans.some(s => s.slots.some(x => x !== slot && x.status === 'sure' && x.card === slot.added));
+    if (o && o.n + o.f === 1 && !elsewhere) await setCount(c, 0, 0);
     slot.added = null;
   }
   if (pos != null && !total(set.cards[pos])) { const c = set.cards[pos]; await setCount(c, foilOnly(c) ? 0 : 1, foilOnly(c) ? 1 : 0); slot.added = pos; }
@@ -96,33 +99,42 @@ function recognize(canvas, start, grid = layout) {
   const img = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height), id = crypto.randomUUID();
   return new Promise((ok, no) => { jobs.set(id, { ok, no }); worker.postMessage({ id, code: set.code, pixels: img.data.buffer, width: img.width, height: img.height, grid, start, next: scans[0]?.start != null ? scans[0].start + pockets(scans[0]) : 0 }, [img.data.buffer]); });
 }
-const showBusy = () => { $('busy').textContent = waiting ? `Reading ${waiting} page${waiting > 1 ? 's' : ''}…` : ''; };
+let coming = 0; // photos chosen but not handed over yet
+const pagesLeft = () => waiting + coming, busyText = () => pagesLeft() ? `Reading ${pagesLeft()} page${pagesLeft() > 1 ? 's' : ''}…` : '', showBusy = () => { $('busy').textContent = busyText(); };
+// Changes to pages are made one after the other, because each looks at what is there.
+let queue = Promise.resolve();
+const inTurn = job => queue = queue.then(job, job);
 // The photo that is kept is sharper than the copy that is read, so that single cards can be shown from it.
 function take(src, w, h, grid = layout) {
   const sharp = shrink(src, w, h, SHARP), photo = new Promise(ok => sharp.toBlob(ok, 'image/jpeg', .8));
   scan(shrink(sharp, sharp.width, sharp.height), photo, grid);
   return photo;
 }
+async function file(r, photo, grid, home) {
+  if (set.code !== home) return toast('That page was dropped because the set changed. Scan it again.');
+  if (r.aligned < 2) return toast('No binder page found. Get every pocket in frame, check the page shape, and try again.');
+  const s = { id: Date.now() + Math.random(), set: home, photo, grid, map: r.map, start: r.start, startSure: r.startSure, slots: r.slots };
+  doubt(s.start, s.slots);
+  const before = s.start == null || !s.startSure ? null : scans.find(o => o.start === s.start && gridOf(o).join() === grid.join());
+  if (before) { // Scanned again: this replaces the old entry, but not what was known, nor any photo that was better.
+    const better = merge(before.slots, s.slots);
+    if (better.length) {
+      const cut = await crops(before);
+      for (const i of better) { const o = before.slots[i]; Object.assign(s.slots[i], { shotScore: quality(o), shot: o.shot || await new Promise(ok => cut(i, 504).toBlob(ok, 'image/jpeg', .85)) }); }
+      cut.done();
+    }
+  }
+  for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p); }
+  if (before) { await db.del('scans', before.id); scans = scans.filter(o => o !== before); }
+  scans.unshift(s); await db.put('scans', s); drawScans();
+  navigator.vibrate?.(s.slots.some(x => x.status === 'check') ? [60, 60, 60] : 40);
+}
 async function scan(canvas, shot, grid) {
   const home = set.code;
   waiting++; showBusy();
   try {
     const [r, photo] = await Promise.all([recognize(canvas, null, grid), shot]);
-    if (set.code !== home) return toast('That page was dropped because the set changed. Scan it again.');
-    if (r.aligned < 2) return toast('No binder page found. Get every pocket in frame, check the page shape, and try again.');
-    const s = { id: Date.now() + Math.random(), set: home, photo, grid, map: r.map, start: r.start, startSure: r.startSure, slots: r.slots };
-    for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p); }
-    const same = s.start == null || !s.startSure ? -1 : scans.findIndex(o => o.start === s.start && gridOf(o).join() === grid.join());
-    if (same >= 0) { // Rescanned page: replace the old entry, but keep track of what it added.
-      scans[same].slots.forEach((o, i) => {
-        const x = s.slots[i];
-        if (x.status === 'check' && o.status === 'sure') Object.assign(x, { status: 'sure', card: o.card });
-        if (o.added != null && x.added == null) x.added = o.added;
-      });
-      await db.del('scans', scans[same].id); scans.splice(same, 1);
-    }
-    scans.unshift(s); await db.put('scans', s); drawScans();
-    navigator.vibrate?.(s.slots.some(x => x.status === 'check') ? [60, 60, 60] : 40);
+    await inTurn(() => file(r, photo, grid, home));
   } catch (e) { toast(e.message); } finally { waiting--; showBusy(); }
 }
 
@@ -155,7 +167,7 @@ const pic = c => c?.img ? el('img', { src: c.img, alt: '', loading: 'lazy' }) : 
 
 // Cuts single pockets out of a page photo and straightens them. The page's map is in pixels of the copy that was read.
 async function crops(s) {
-  const bmp = await createImageBitmap(s.photo), big = Math.max(1, Math.max(bmp.width, bmp.height) / MAX);
+  const [bmp, ...earlier] = await Promise.all([s.photo, ...s.slots.map(x => x.shot)].map(b => b && createImageBitmap(b))), big = Math.max(1, Math.max(bmp.width, bmp.height) / MAX);
   const cut = (i, W = 252) => {
     const H = W * CARD_H / CARD_W, [cx, cy] = slotCentre(i, gridOf(s)[0]), p = s.slots[i].pose || { dx: 0, dy: 0, k: 1 }, w = CARD_W * p.k / 2, h = CARD_H * p.k / 2;
     const [a, b, d, e] = [[-w, -h], [w, -h], [w, h], [-w, h]].map(([x, y]) => apply(s.map, cx + p.dx + x, cy + p.dy + y).map(v => v * big));
@@ -163,11 +175,12 @@ async function crops(s) {
     const right = n => (b[n] - a[n] + d[n] - e[n]) / 2 / W, down = n => (e[n] - a[n] + d[n] - b[n]) / 2 / H, start = n => (a[n] + b[n] + d[n] + e[n]) / 4 - right(n) * W / 2 - down(n) * H / 2;
     const c = el('canvas', { width: W, height: H }), g = c.getContext('2d');
     g.imageSmoothingQuality = 'high';
+    if (earlier[i]) { g.drawImage(earlier[i], 0, 0, W, H); return c; }
     g.setTransform(new DOMMatrix([right(0), right(1), down(0), down(1), start(0), start(1)]).inverse());
     g.drawImage(bmp, 0, 0);
     return c;
   };
-  cut.done = () => bmp.close();
+  cut.done = () => { for (const b of [bmp, ...earlier]) b?.close(); };
   return cut;
 }
 
@@ -187,9 +200,16 @@ async function review(s) {
     toast('Reading the page again…');
     try {
       const b = await createImageBitmap(s.photo), r = await recognize(shrink(b, b.width, b.height), at, gridOf(s));
-      for (let i = 0; i < r.slots.length; i++) { const next = r.slots[i], p = next.status === 'sure' ? next.card : null; next.added = s.slots[i].added; next.card = next.status === 'check' ? next.card : null; if (next.status !== 'check') await record(next, p); }
-      Object.assign(s, { slots: r.slots, start: at, startSure: true, map: r.map });
-      await db.put('scans', s); drawScans(); review(s);
+      await inTurn(async () => {
+        const had = new Set(owned.keys());
+        // Same place in the set: what you decided stays. Another place: the cards this page added are taken back first.
+        if (at === s.start) for (const i of merge(s.slots, r.slots)) { const { shot, shotScore, seen } = s.slots[i]; Object.assign(r.slots[i], { shot, shotScore, seen }); }
+        for (let i = 0; i < r.slots.length; i++) { const next = r.slots[i], p = next.status === 'sure' ? next.card : null; next.added = s.slots[i].added; next.card = next.status === 'check' ? next.card : null; if (next.status !== 'check') await record(next, p); }
+        Object.assign(s, { slots: r.slots, start: at, startSure: true, map: r.map });
+        await db.put('scans', s); drawScans(); review(s);
+        const gone = [...had].filter(id => !owned.has(id)).length, came = [...owned.keys()].filter(id => !had.has(id)).length;
+        toast(gone || came ? `Read again: ${came} added to your cards, ${gone} taken out.` : 'Read again. Your cards are unchanged.');
+      });
     } catch (e) { toast(e.message); }
   };
   show(title(s), null, s.startSure ? null : el('p', { className: 'note', textContent: 'This page could sit in more than one place in the set. Enter the number of its first card below, then tap Reread.' }), el('div', { className: 'pockets', style: `--cols:${gridOf(s)[0]}` }, ...tiles),
@@ -199,10 +219,12 @@ async function review(s) {
 
 async function fix(s, i) {
   const x = s.slots[i], crop = await crops(s);
-  const choose = async p => {
-    await record(x, p); x.status = p == null ? 'empty' : 'sure'; if (p == null) x.behind = null;
+  // `seen`: the photo shows this card. Not after "I have it now", until the page is scanned again.
+  const choose = (p, seen = true) => inTurn(async () => {
+    if (p !== x.card || !seen) delete x.shot;
+    await record(x, p); Object.assign(x, { status: p == null ? 'empty' : 'sure', byHand: true, seen: p == null ? null : seen }); if (p == null) x.behind = null;
     await db.put('scans', s); drawScans(); review(s);
-  };
+  });
   const option = p => { const c = set.cards[p]; return el('button', { className: 'opt', onclick: () => choose(p) }, pic(c), el('span', {}, c.name, el('small', { textContent: `#${c.num}${p === x.expected ? ', belongs in this pocket' : ''}` }))); };
   const list = el('div', { className: 'opts' });
   // Every version of the card that belongs here (or of the best guess), as pictures, then the other guesses.
@@ -225,7 +247,7 @@ async function fix(s, i) {
   if (need) {
     const have = total(need), why = x.status === 'behind' ? `Pocket ${i + 1} is empty. ${num(x.behind)} from a later page shows through.` : `Pocket ${i + 1} is empty.`;
     return show(`Missing: #${need.num} ${need.name}`, () => review(s),
-      el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(need)), el('div', {}, el('p', { className: 'note', textContent: why }), have ? el('p', { textContent: `You already have ${have} of this card.` }) : null, el('button', { textContent: 'I have it now', onclick: () => choose(x.expected) }))),
+      el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(need)), el('div', {}, el('p', { className: 'note', textContent: why }), have ? el('p', { textContent: `You already have ${have} of this card.` }) : null, el('button', { textContent: 'I have it now', onclick: () => choose(x.expected, false) }))),
       tcgplayer(need), store(need), games401(need),
       el('details', {}, el('summary', { textContent: 'Not empty? Choose the card in this pocket' }), el('div', { className: 'pair' }, crop(i)), list, el('div', { className: 'row' }, search)));
   }
@@ -451,26 +473,29 @@ function match(q) {
   return [...exact, ...rest];
 }
 
-// Where each scanned card sits, by its newest scan: card id -> { text: "Page 3, pocket 9", s: scan, i: pocket }.
+// Where each scanned card sits: card id -> { text: "Page 3, pocket 9" by its newest scan, s and i: the scan and pocket with the
+// best photo of it, if there is one }.
 function placesIn(list, cards) {
   const m = new Map();
   for (const s of [...list].sort((a, b) => a.id - b.id)) s.slots.forEach((x, i) => {
     if (x.status !== 'sure' || x.card == null || !cards[x.card]) return;
     const page = s.start == null ? '' : s.start % pockets(s) ? `Page starting at #${cards[s.start].num}, ` : `Page ${s.start / pockets(s) + 1}, `;
-    m.set(cards[x.card].id, { text: `${page}${page ? 'pocket' : 'Pocket'} ${i + 1}`, s, i });
+    const id = cards[x.card].id, was = m.get(id) || { q: 0 }, q = shows(x) ? quality(x) : 0;
+    m.set(id, { ...was, text: `${page}${page ? 'pocket' : 'Pocket'} ${i + 1}`, ...(q && q > was.q - .05 ? { s, i, q } : {}) });
   });
   return m;
 }
 async function loadLibrary() {
   const [sets, shots] = await Promise.all([db.all('sets'), db.all('scans')]), lib = { sets: [], home: new Map(), usd: {}, low: {}, places: new Map() };
-  for (const { code, name, cards } of sets.sort((a, b) => a.name.localeCompare(b.name))) {
+  for (const { code, name, cards, entries } of sets.sort((a, b) => a.name.localeCompare(b.name))) {
     if (!cards.some(total)) continue;
-    const home = { code, name, cards };
+    const home = { code, name, cards, entries };
     lib.sets.push(home);
     for (const c of cards) lib.home.set(c.id, home);
     Object.assign(lib.usd, readPrices('prices:' + code)?.usd); Object.assign(lib.low, readPrices('lowest:' + code)?.usd);
     for (const [id, at] of placesIn(shots.filter(s => s.set === code), cards)) lib.places.set(id, at);
   }
+  lib.ask = shots.flatMap(s => s.slots).filter(x => x.status === 'check').length;
   library = lib;
 }
 // Prices of the sets that are not open. One set at a time, to go easy on Scryfall.
@@ -494,18 +519,26 @@ async function showEverything(on) {
 }
 
 const owns = o => [o.n && `${o.n}`, o.f && `${o.f} foil`].filter(Boolean).join(', ');
+// Takes shadows and glare off a cut-out, by comparing it with the card's own print. Returns whether it is worth showing.
+function light(canvas, card, likeness) {
+  const home = homeOf(card), print = home.entries?.find(e => home.cards[e.card]?.id === card.id)?.fp;
+  if (!print) return true;
+  const g = canvas.getContext('2d'), px = g.getImageData(0, 0, canvas.width, canvas.height), was = relight(px.data, canvas.width, canvas.height, print);
+  g.putImageData(px, 0, 0);
+  return !poor(was, likeness);
+}
 // Your own copy, cut out of the page it was scanned on.
-function photo({ s, i }) {
+function photo({ s, i, q }, card) {
   const b = el('button', { className: 'tile have', ariaExpanded: 'false', onclick: () => { const big = b.parentElement.classList.toggle('big'); b.ariaExpanded = String(big); b.lastChild.textContent = big ? 'Tap to make smaller' : 'Tap to enlarge'; } }, el('div', { className: 'noimg' }), el('b', { textContent: 'In your binder' }), el('em', { textContent: 'Tap to enlarge' }));
-  crops(s).then(cut => b.firstChild.replaceWith(cut(i, 504)), () => { b.disabled = true; b.lastChild.textContent = 'This photo could not be opened.'; });
+  crops(s).then(cut => { const c = cut(i, 504); light(c, card, q); b.firstChild.replaceWith(c); cut.done(); }).catch(() => { b.disabled = true; b.lastChild.textContent = 'This photo could not be opened.'; });
   return b;
 }
 // One card: your photo of it and the official picture, how many you own, and the shops.
 function openCard(c, place) {
   const o = owned.get(c.id);
   show(`#${c.num} ${c.name}`, null, everything || place ? el('p', { className: 'note', textContent: [everything && homeOf(c).name, place?.text].filter(Boolean).join('. ') }) : null,
-    ...(place ? [el('div', { className: 'pair both' }, photo(place), el('div', { className: 'tile' }, pic(c), el('b', { textContent: 'Official picture' }))), counts(c)] : [el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(c)), counts(c))]),
-    o && !place ? el('p', { className: 'note', textContent: 'No photo of yours yet. Scan the page it is on to see it here.' }) : null, tcgplayer(c), store(c), games401(c));
+    ...(place?.s ? [el('div', { className: 'pair both' }, photo(place, c), el('div', { className: 'tile' }, pic(c), el('b', { textContent: 'Official picture' }))), counts(c)] : [el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(c)), counts(c))]),
+    o && !place?.s ? el('p', { className: 'note', textContent: `No photo of yours yet. Scan ${place ? 'this page again' : 'the page it is on'} to see it here.` }) : null, tcgplayer(c), store(c), games401(c));
 }
 function tile(c, place) {
   const o = owned.get(c.id), from = homeOf(c);
@@ -555,46 +588,71 @@ async function inventory() {
 }
 // A slow job behind a button, which says how far it is.
 async function busily(button, job) {
-  await loadLibrary();
-  if (!library.sets.length) return toast('Nothing here yet. Scan a page first.');
   const label = [...button.childNodes], say = t => { button.textContent = t; };
   button.disabled = true; say('Preparing\u2026');
-  try { await job(say); } catch { toast('That did not work. Try again.'); } finally { button.disabled = false; button.replaceChildren(...label); }
+  try {
+    while (pagesLeft()) { say(busyText()); await new Promise(ok => setTimeout(ok, 300)); }
+    await queue.catch(() => {}); await loadLibrary();
+    if (!library.sets.length) return toast('Nothing here yet. Scan a page first.');
+    await job(say);
+  } catch { toast('That did not work. Try again.'); } finally { button.disabled = false; button.replaceChildren(...label); }
 }
 
+const leftOut = () => library.ask ? el('p', { className: 'note', textContent: `${library.ask} pocket${library.ask === 1 ? ' is' : 's are'} still waiting for a tap to confirm the card (orange in the Scan tab), so ${library.ask === 1 ? 'it is' : 'they are'} not included.` }) : null;
 // A spreadsheet. The .xlsx format is also what Google Sheets opens: it has no file format of its own.
 const exportExcel = () => busily($('xlsx'), async () => {
   const { sets, worth } = await inventory(), file = `My Magic collection ${today()}.xlsx`;
   for (const c of sets.flatMap(s => s.cards)) if (c.foil) c.name += ' (foil)';
   download(collectionSheet(sets, `My whole collection, ${day(Date.now())}`, `Tap the + beside a set to drop down its cards. ${worth} Change a number under \u201cI own\u201d and the totals follow.`), file);
-  show('Spreadsheet saved', null, el('p', { textContent: `Look for \u201c${file}\u201d in your Downloads. It opens in Google Sheets, so you do not need Excel. Tap the + beside a set to drop down its cards.` }),
+  show('Spreadsheet saved', null, el('p', { textContent: `Look for \u201c${file}\u201d in your Downloads. It opens in Google Sheets, so you do not need Excel. Tap the + beside a set to drop down its cards.` }), leftOut(),
     el('h3', { textContent: 'On your phone' }), el('p', { textContent: 'You need the free Google Sheets app, so install it first if you do not have it. Then tap the file in your Downloads. If you are asked, choose Sheets.' }),
     el('h3', { textContent: 'On a computer' }), el('ol', {}, el('li', { textContent: 'On your phone, open the Google Drive app, tap New (+), then Upload, and pick the file.' }), el('li', { textContent: 'On the computer, go to drive.google.com and double-click the file. It opens in your browser.' })),
     link('https://drive.google.com/drive/my-drive', 'Open Google Drive'));
 });
 
-// Your own photo of each card, small enough to send. Page photos are large, so only one is open at a time.
+// Your own photo of each card, small enough to send, or null where it did not come out well. Page photos are large, so only one
+// is open at a time.
 async function myPhotos(say) {
-  const out = new Map(), pages = new Map();
-  for (const [id, { s, i }] of library.places) if (owned.has(id)) pages.set(s, [...pages.get(s) || [], [id, i]]);
-  const many = [...pages.values()].flat().length, W = many > 1500 ? 189 : 252; // about 13 KB each, so 5 MB for 400 cards
+  const out = new Map(), pages = new Map(), cards = new Map(library.sets.flatMap(s => s.cards.map(c => [c.id, c])));
+  for (const [id, { s, i, q }] of library.places) if (s && owned.has(id)) pages.set(s, [...pages.get(s) || [], [id, i, q]]);
+  const W = [...pages.values()].flat().length > 1500 ? 189 : 252; // about 13 KB each, so 5 MB for 400 cards
   const type = el('canvas', { width: 1, height: 1 }).toDataURL('image/webp').startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg'; // iPhones cannot write WebP
   let n = 0;
   for (const [s, list] of pages) {
     say(`Photos, page ${++n} of ${pages.size}\u2026`); await new Promise(ok => setTimeout(ok)); // so that this can be seen
-    try { const cut = await crops(s); for (const [id, i] of list) out.set(id, cut(i, W).toDataURL(type, .65)); cut.done(); } catch { /* the official picture stands in */ }
+    try {
+      const cut = await crops(s);
+      for (const [id, i, q] of list) { const c = cut(i, W); out.set(id, light(c, cards.get(id), q) ? c.toDataURL(type, .5) : null); }
+      cut.done();
+    } catch { /* the official picture stands in */ }
   }
   return out;
 }
-// A web page for friends: your sets, and under each card your own photo of it.
+// A web page for friends: your sets, and under each card your own photo of it. Regular and foil copies share a line.
 const exportPage = () => busily($('page'), async say => {
-  const { sets, worth } = await inventory(), photos = await myPhotos(say), all = sets.flatMap(s => s.cards);
-  for (const c of all) { c.worth = c.each == null ? null : Math.round(c.count * c.each * 100) / 100; c.photo = photos.get(c.id); c.official &&= c.official.replace('/small/', '/normal/'); }
-  const page = collectionPage({ sets, date: day(Date.now()), note: worth, money }), file = new File([page], `My Magic collection ${today()}.html`, { type: 'text/html' }), address = URL.createObjectURL(page);
-  const without = new Set(all.filter(c => !c.photo).map(c => c.id)).size, send = { files: [file], title: 'My Magic collection' }, save = () => { download(file, file.name); toast('Saving the page to Downloads.'); };
-  show('Your collection page', null, el('p', { className: 'note', textContent: `This is what friends will see. It opens in any browser, without this app or an account.${without ? ` ${without} of your cards ${without === 1 ? 'has' : 'have'} no photo yet, so the official picture is shown.` : ''}` }),
-    el('iframe', { src: address, title: 'Your collection page', className: 'preview' }),
-    el('div', { className: 'row' }, navigator.canShare?.(send) ? el('button', { className: 'primary', textContent: 'Send to friends', onclick: () => navigator.share(send).catch(e => { if (e.name !== 'AbortError') save(); }) }) : null, el('button', { textContent: `Save (${(file.size / 1048576).toFixed(1)} MB)`, onclick: save })));
+  const { sets, worth } = await inventory(), photos = await myPhotos(say), cards = new Map();
+  for (const s of sets) {
+    const mine = new Map();
+    for (const { id, num, name, foil, count, each, official } of s.cards) {
+      if (!mine.has(id)) mine.set(id, { num, name, official, photo: photos.get(id), poor: photos.get(id) === null, kinds: [] });
+      mine.get(id).kinds.push({ foil, count, each });
+    }
+    s.cards = [...mine.values()]; for (const [id, c] of mine) cards.set(id, c);
+  }
+  // Official pictures come from the web, all at once where scripts are off. So the large ones are only used for a few.
+  const without = [...cards.values()].filter(c => !c.photo);
+  if (without.length <= 40) for (const c of without) c.official &&= c.official.replace('/small/', '/normal/');
+  let address = null;
+  const draw = prices => {
+    const page = collectionPage({ sets, date: day(Date.now()), note: worth, money, prices }), file = new File([page], `My Magic collection ${today()}.html`, { type: 'text/html' });
+    const send = { files: [file], title: 'My Magic collection' }, save = () => { download(file, file.name); toast('Saving the page to Downloads.'); };
+    URL.revokeObjectURL(address); address = URL.createObjectURL(page);
+    show('Your collection page', null, el('p', { className: 'note', textContent: `This is what friends will see. It opens in any browser, without this app or an account.${without.length ? ` ${without.length} of your cards ${without.length === 1 ? 'shows' : 'show'} the official picture, because there is no photo yet or it came out too dark or too bright. To fix that, scan the page again in good light: the best photo of each card is kept.` : ''}` }), leftOut(),
+      el('iframe', { src: address, title: 'Your collection page', className: 'preview', sandbox: 'allow-scripts' }),
+      el('div', { className: 'row' }, navigator.canShare?.(send) ? el('button', { className: 'primary', textContent: 'Send to friends', onclick: () => navigator.share(send).catch(e => { if (e.name !== 'AbortError') save(); }) }) : null, el('button', { textContent: `Save (${(file.size / 1048576).toFixed(1)} MB)`, onclick: save })),
+      rate ? el('div', { className: 'row' }, el('button', { textContent: prices ? 'Hide prices' : 'Show prices', onclick: () => draw(!prices) })) : null);
+  };
+  draw(true);
   dlg.addEventListener('close', () => URL.revokeObjectURL(address), { once: true });
 });
 async function exportCsv() {
@@ -666,8 +724,9 @@ useLayout(layout);
 $('shoot').onclick = () => { const v = $('video'); if (!v.videoWidth) return; v.classList.remove('flash'); void v.offsetWidth; v.classList.add('flash'); take(v, v.videoWidth, v.videoHeight); };
 $('pick').onclick = () => $('file').click();
 $('file').onchange = async () => {
-  const grid = layout;
-  for (const f of [...$('file').files]) { try { const b = await createImageBitmap(f); await take(b, b.width, b.height, grid); b.close(); } catch { toast(`Could not open ${f.name}.`); } }
+  const grid = layout, files = [...$('file').files];
+  coming += files.length; showBusy();
+  for (const f of files) { try { const b = await createImageBitmap(f); coming--; await take(b, b.width, b.height, grid); b.close(); } catch { coming--; showBusy(); toast(`Could not open ${f.name}.`); } }
   $('file').value = '';
 };
 $('setBtn').onclick = chooseSet; $('csv').onclick = exportCsv; if ($('xlsx')) $('xlsx').onclick = exportExcel; if ($('page')) $('page').onclick = exportPage; $('reprice').onclick = async () => { if (!set) return; await refreshPrices(true); if (everything) refreshOthers(true); };

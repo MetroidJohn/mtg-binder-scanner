@@ -4,27 +4,36 @@ import assert from 'node:assert/strict';
 import { collectionPage } from '../js/page.js';
 
 const money = v => `$${v.toFixed(2)}`;
-const card = (num, name, count, each, more = {}) => ({ num, name, count, each, worth: each == null ? null : count * each, foil: false, photo: 'data:image/webp;base64,AAAA', official: 'https://cards.example/a.jpg', ...more });
-const page = sets => collectionPage({ sets, date: 'December 24, 2026', note: 'A guide.', money }).text();
+const card = (num, name, kinds, more = {}) => ({ num, name, kinds: kinds.map(([count, each, foil = false]) => ({ count, each, foil })), photo: 'data:image/webp;base64,AAAA', official: 'https://cards.example/a.jpg', ...more });
+const page = (sets, more) => collectionPage({ sets, date: 'December 24, 2026', note: 'A guide.', money, ...more }).text();
 const times = (text, part) => text.split(part).length - 1;
+const SETS = [
+  { name: 'Tarkir: Dragonstorm', cards: [card('4', 'Bearer of Glory', [[1, .12], [2, 1.05, true]]), card('9a', 'No price here', [[3, null]]), card('10', 'Shiny', [[1, 2, true]])] },
+  { name: 'Dominaria United', cards: [card('263', 'Plains', [[4, .32]], { photo: undefined })] },
+];
 
 test('totals at the top, then sets, then cards with their own photo', async () => {
-  const p = await page([
-    { name: 'Tarkir: Dragonstorm', cards: [card('4', 'Bearer of Glory', 1, .12), card('4', 'Bearer of Glory', 2, 1.05, { foil: true }), card('9a', 'No price here', 3, null)] },
-    { name: 'Dominaria United', cards: [card('263', 'Plains', 1, .3, { photo: undefined })] },
-  ]);
-  assert.ok(p.includes('<p class="total">$2.52</p>\n<p>7 cards from 2 sets, December 24, 2026</p>'));
-  assert.ok(p.includes('Tarkir: Dragonstorm</span><span class="n">6 cards</span><span class="v">$2.22<'));
-  assert.ok(p.includes('<span class="n">1 card</span><span class="v">$0.30<'));
+  const p = await page(SETS);
+  assert.ok(p.includes('<p class="total">$5.50 <small>CAD</small></p>\n<p>11 cards from 2 sets, December 24, 2026</p>'));
+  assert.ok(p.includes('<h2>Tarkir: Dragonstorm</h2><span class="n">7 cards</span><span class="v">$4.22</span>'));
   assert.equal(times(p, '<details class="card">'), 4);
-  assert.ok(p.includes('Bearer of Glory <i>Foil</i></span><span class="n">&times;2</span><span class="v">$2.10<'));
-  assert.ok(p.includes('>No price<'));
-  assert.equal(times(p, 'alt="My '), 3);
-  assert.ok(p.includes('alt="Official picture of Plains"') && p.includes('This is the official picture.'));
+  assert.ok(p.includes('Bearer of Glory</span><span class="n">#4, 1 regular, 2 foil</span><span class="v">$2.22<'), 'one line for both finishes');
+  assert.ok(p.includes('Shiny</span><span class="n">#10, Foil</span><span class="v">$2.00<'));
+  assert.ok(p.includes('Plains</span><span class="n">#263, 4 \u00d7 $0.32</span><span class="v">$1.28<'));
+  assert.ok(p.includes('#9a, 3 copies</span><span class="v">No price<') && p.includes('3 cards without a price are not counted in it.'));
+  assert.equal(times(p, 'data:image/webp'), 3);
+  assert.equal(times(p, 'The official picture. I have no photo of mine yet.'), 1);
 });
 
-test('no script, and names cannot break the page', async () => {
-  const p = await page([{ name: '"><script>x</script>', cards: [card('1', '<img src=x> & \'R&D\'', 1, 1)] }]);
-  assert.ok(!p.includes('<script') && !p.includes('<img src=x'));
-  assert.ok(p.includes('&#60;img src=x&#62; &#38; &#39;R&#38;D&#39;'));
+test('without prices, wanted or not, no amount is shown', async () => {
+  for (const p of [await page(SETS, { prices: false }), await page([{ name: 'S', cards: [card('1', 'A', [[2, null]]), card('2', 'B', [[9, null]])] }])]) {
+    assert.ok(!/\$|\bCAD\b|>No price<|<footer/.test(p.slice(p.indexOf('<body>'))));
+    assert.match(p, /<p class="total">11 cards<\/p>\n<p>from [12] sets?, December/);
+  }
+});
+
+test('names cannot break the page', async () => {
+  const p = await page([{ name: '"><script>x</script>', cards: [card('1', '<img src=x> & \'R&D\'', [[1, 1]])] }]);
+  assert.equal(times(p, '<script'), 1);
+  assert.ok(!p.includes('<img src=x') && p.includes('&#60;img src=x&#62; &#38; &#39;R&#38;D&#39;'));
 });

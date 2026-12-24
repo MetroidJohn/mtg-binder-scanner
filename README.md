@@ -48,30 +48,11 @@ Tapping a card also looks up its current price and stock at Face to Face Games (
 
 ## Mega Scanner 9000
 
-`beta/` is the next app, Official MetroidJohn's Mega Scanner 9000, which has a repository of its own now: [mega-scanner-9000](https://github.com/MetroidJohn/mega-scanner-9000). This copy of it, at https://metroidjohn.github.io/mtg-binder-scanner/beta/, leads to the new address. It has cards and settings of its own (see the top of `beta/js/store.js`), so nothing done there touches this app.
+What began here as the beta is an app of its own now: [Official MetroidJohn's Mega Scanner 9000](https://github.com/MetroidJohn/mega-scanner-9000). It recognizes cards from any set, single cards too, and has cards and settings of its own. `beta/` leads there.
 
-What it can do that this app cannot:
+## The card library
 
-- **Any set.** Finds out by itself which set each card is from, on pages with cards from different sets too, and adds them all to the collection. With a set open, cards of other sets on its pages are found as well.
-- **Single cards**, and a camera view that fills the screen, with a button for the phone's flashlight.
-- **A sound and lit-up pockets** when a page has been read: green for sure, orange for please check. The button in the corner of the camera view goes from the normal ping to off to a joke. For no joke, delete `beta/sounds/own.wav`.
-
-### The card library
-
-To know a card without being told its set, the phone needs something to compare it with: a fingerprint of every paper card there is, about 12 MB, downloaded once. `.github/workflows/library.yml` runs `tools/library.py` once a week, which makes fingerprints of new cards from Scryfall's list and small pictures and adds them to the `library` branch. The app fetches what is new once a day.
-
-### How it reads a page
-
-1. `js/pockets.js` finds the pockets with two small neural nets (`js/pockets.bin`), trained on drawn pages, that know what any Magic card looks like. `js/edges.js` lays the page straight along the edges of its cards.
-2. `js/search.js` compares each pocket with all 66,000 different pictures: first roughly, by colours, then the 300 likeliest piece by piece, so that glare, a shadow or a finger only costs the pieces it covers.
-3. `js/anypage.js` gives pockets that are still unclear another look, also in a brightened copy of the photo, and `js/byset.js` compares them with all cards of the set the page seems to be from.
-4. `js/anyset.js` picks the set where a picture was printed in several: the one that the rest of the page is from, else one you already have cards of, else the newest. Then `js/which.js` compares the photo with the official pictures of those printings, mostly the set symbol and the line at the bottom, and corrects it. Tap a card to change it.
-
-Single cards are found by nets of their own, `js/single.js` with `js/single.bin`, whichever way round the card lies.
-
-### How it counts
-
-On pages without a set, every pocket is a copy of its own. A card that is in the same pocket of two pages scanned in a row is the later one showing through an empty pocket, so it counts once. The same page scanned again is not counted again, and a card that turns out to be another one is taken back. `js/anyset.js` decides what is the same page, and `record` and `takeBack` in `js/app.js` do the counting.
+This repository also prepares the card library of Mega Scanner 9000. To know a card without being told its set, that app needs something to compare it with: a fingerprint of every paper card there is, about 12 MB, downloaded once. `.github/workflows/library.yml` runs `tools/library.py` once a week, which makes fingerprints of new cards from Scryfall's list and small pictures and adds them to the `library` branch. The app fetches what is new once a day.
 
 ## Running it
 

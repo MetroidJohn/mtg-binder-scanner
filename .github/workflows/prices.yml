@@ -18,8 +18,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Get prices
         run: |
-          git fetch --depth=1 origin prices && git show FETCH_HEAD:updated.txt > previous.txt || : > previous.txt
-          python3 tools/lowest_prices.py out "$(cat previous.txt)"
+          git fetch --depth=1 origin prices || true
+          git show FETCH_HEAD:boxes.json > /tmp/boxes.json || : > /tmp/boxes.json
+          # Without a saved box list, build everything even if the prices are not new.
+          if [ -s /tmp/boxes.json ]; then git show FETCH_HEAD:updated.txt > /tmp/previous.txt; else : > /tmp/previous.txt; fi
+          python3 tools/lowest_prices.py out "$(cat /tmp/previous.txt)" /tmp/boxes.json
       - name: Save to the prices branch
         run: |
           [ -f out/updated.txt ] || exit 0

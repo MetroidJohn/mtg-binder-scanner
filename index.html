@@ -12,7 +12,7 @@
 <body>
 <header>
   <button id="setBtn" class="set">Choose a set</button>
-  <nav><button data-tab="scan" class="on">Scan</button><button data-tab="cards">Cards</button></nav>
+  <nav><button data-tab="scan" class="on">Scan</button><button data-tab="cards">Cards</button><button data-tab="boxes">Box Search</button></nav>
 </header>
 <main id="scan">
   <div id="cam" class="cam">
@@ -37,6 +37,12 @@
   <input id="find" type="search" placeholder="Name or number" aria-label="Search cards">
   <div id="list" class="list"></div>
   <p id="listNote" class="note" role="status"></p>
+</main>
+<main id="boxes" hidden>
+  <div class="filter" id="boxKind"><button data-k="boxes" class="on">Booster boxes</button><button data-k="decks">Commander</button></div>
+  <input id="boxFind" type="search" placeholder="Which set?" aria-label="Search for a set's boxes">
+  <div class="sum rate"><span id="boxAge" role="status"></span><button id="boxRefresh">Refresh</button></div>
+  <div id="boxList"></div>
 </main>
 <dialog id="dlg"></dialog>
 <div id="toast" class="toast" role="status"></div>

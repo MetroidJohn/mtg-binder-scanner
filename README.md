@@ -14,6 +14,16 @@ The binder must be in Scryfall's order for that set, with a gap for each missing
 
 Hold the phone flat above the page. Tilt slightly if there is glare, and watch for your own shadow.
 
+## Box Search
+
+Finds the cheapest sealed booster box, bundle or Commander deck of a set, delivered to Ontario, from Canadian shops:
+
+- Read live when the tab is opened, then kept for two hours: L'Atelier TCG, Rémi Card Trader, Zone 151, Taps Games, Top Shelf, A & C Games, La Pioche, Le Coin du Jeu, House of Cards, La Boîte Mystère and Face to Face Games. These publish their product lists for other pages to read, and their terms do not forbid it.
+- Linked only, because their terms forbid automated reading or their pages do not permit it: 401 Games, Hobbiesville, Board Game Bliss, Untouchables, Deck Out Gaming, Game Knight, J&J Cards, Chimera Gaming, Danireon, GT Games, Always Games, The Mythic Store and Carta Magica.
+- mtgcompare.app is linked for a wider comparison.
+
+Shops, delivery costs and the title matching are in `js/boxshops.js`. Run `node --test test/boxshops.test.mjs` after changing it.
+
 ## Prices
 
 Prices are TCGplayer's US dollar market prices, supplied by Scryfall and converted to Canadian dollars at the European Central Bank's daily rate (from frankfurter.dev). They refresh once a day, or with "Update prices". They are a guide, not what a Canadian shop will charge.

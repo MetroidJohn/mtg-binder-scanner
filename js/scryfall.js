@@ -48,6 +48,15 @@ export async function fetchLowest(ids) {
   return Object.fromEntries(ids.filter(i => all[i]).map(i => [i, all[i]]));
 }
 
+// Sealed boxes and Commander decks: [{ set, date, boxes: [[TCGplayer id, name, lowest, market]], decks: [the same] }].
+export async function fetchBoxes() {
+  try {
+    const list = await (await fetch('https://raw.githubusercontent.com/MetroidJohn/mtg-binder-scanner/prices/boxes.json', { signal: AbortSignal.timeout?.(2e4) })).json();
+    if (list.length && list[0].boxes) return list;
+  } catch { /* offline, not found or damaged: same message below */ }
+  throw new Error('Could not load the list of boxes. Check your connection.');
+}
+
 // Canadian dollars per US dollar, from the European Central Bank's daily rates.
 export async function fetchRate() {
   const { rates, date } = await (await fetchOk('https://api.frankfurter.dev/v1/latest?base=USD&symbols=CAD')).json();

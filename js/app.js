@@ -116,12 +116,17 @@ async function scan(canvas, grid = layout) {
 
 const num = p => p == null ? '?' : `#${set.cards[p]?.num ?? '?'}`;
 const title = s => s.start == null ? 'Page order unknown' : `${s.start % pockets(s) ? '' : `Page ${s.start / pockets(s) + 1}, `}${num(s.start)} to ${num(Math.min(s.start + pockets(s) - 1, set.cards.length - 1))}`;
+// What a slot on the little page map says: the card in it, the one missing from it, or the likely one with a question mark.
+function slotName(x) {
+  const c = set.cards[x.status === 'sure' ? x.card : x.expected];
+  return c ? `${c.num} ${front(c)}${x.status === 'check' ? '?' : ''}` : x.status === 'check' ? 'Check this one' : 'Empty';
+}
 function drawScans() {
   $('scans').replaceChildren(...scans.map(s => {
     const n = k => s.slots.filter(x => x.status === k).length, ask = n('check'), gone = n('empty') + n('behind');
     return el('button', { className: 'scan', onclick: () => review(s) },
-      el('span', { className: 'dots', style: `--cols:${gridOf(s)[0]}` }, ...s.slots.map(x => el('i', { className: x.status }))),
-      el('span', {}, el('b', { textContent: title(s) }), el('span', { textContent: `${n('sure')} cards, ${gone} missing` }), ask ? el('span', { className: 'ask', textContent: `, ${ask} to check` }) : null));
+      el('b', { textContent: title(s) }), el('span', { textContent: `${n('sure')} cards, ${gone} missing` }), ask ? el('span', { className: 'ask', textContent: `, ${ask} to check` }) : null,
+      el('div', { className: 'slots', style: `--cols:${gridOf(s)[0]}` }, ...s.slots.map(x => el('div', { className: x.status }, el('p', { textContent: slotName(x) })))));
   }));
 }
 

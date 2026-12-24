@@ -24,10 +24,11 @@ main { max-width:760px; margin:auto; padding:0 12px 24px; }
 .shoot { width:72px; height:72px; border-radius:50%; background:var(--go); border:5px solid var(--bg); box-shadow:0 0 0 3px var(--go); padding:0; }
 .busy { color:var(--dim); font-size:14px; text-align:right; }
 .scans { display:grid; gap:8px; }
-.scan { display:flex; gap:12px; align-items:center; text-align:left; width:100%; padding:10px; }
-.dots { display:grid; grid-template-columns:repeat(var(--cols),11px); gap:3px; flex:none; } .dots i { height:15px; border-radius:2px; border:1px solid var(--none); }
-.dots .sure { background:var(--ok); border-color:var(--ok); } .dots .check { background:var(--ask); border-color:var(--ask); }
-.scan b { display:block; } .scan span { color:var(--dim); font-size:14px; } .scan .ask { color:var(--ask); }
+.scan { text-align:left; width:100%; padding:10px; }
+.scan b { display:block; } .scan>span { color:var(--dim); font-size:14px; } .scan>.ask { color:var(--ask); }
+.slots { display:grid; grid-template-columns:repeat(var(--cols),minmax(0,1fr)); gap:4px; margin-top:8px; }
+.slots>div { border:1px solid var(--ok); border-radius:5px; padding:4px 5px; background:#63c78d2e; min-height:36px; } .slots p { margin:0; font-size:11px; line-height:1.25; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:4; overflow-wrap:break-word; }
+.slots .check { border-color:var(--ask); background:#f0a04026; color:var(--ask); } .slots .empty,.slots .behind { border:1px dashed var(--none); background:none; color:var(--dim); }
 dialog { width:min(560px,100vw); max-width:100vw; max-height:100dvh; margin:auto auto 0; border:0; border-radius:18px 18px 0 0; background:var(--bg); color:var(--text); padding:16px 14px calc(16px + env(safe-area-inset-bottom)); }
 dialog::backdrop { background:#000a; }
 .top { display:flex; gap:10px; align-items:center; margin-bottom:12px; } .top h2 { flex:1; margin:0; font-size:19px; }

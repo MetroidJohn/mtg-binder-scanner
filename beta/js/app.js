@@ -214,8 +214,18 @@ async function file(r, photo, grid, home) {
   if (before) await bringOver(before, s);
   const lists = new Map([[home, set.cards]]), twins = others.filter(o => mixed(o) && !o.known && samePage(o, byId(s, lists)));
   await together(async () => {
-    // Scanned without its set before: from now on its cards are counted here.
-    for (const o of twins) { for (const x of o.slots) if (x.added != null) await takeBack(x); o.known = true; await put('scans', o); }
+    // Scanned without its set before. Its cards stay counted there, but where one was taken for that of another set, it is of this one.
+    for (const o of twins) {
+      for (const [i, x] of o.slots.entries()) {
+        const p = s.slots[i].status === 'sure' ? s.slots[i].card : null, c = p != null && cardAt(p), was = x.status === 'sure' && cardAt(x.card);
+        if (!c || !was || c.id === was.id || front(c) !== front(was)) continue;
+        const own = { set: set.code, sn: set.name, ...c }, foil = owned.get(was.id)?.f && !owned.get(was.id).n && c.finishes.includes('foil');
+        guests.set(c.id, own); o.cards = [...(o.cards || []).filter(k => k.id !== c.id), own];
+        await record(x, c.id, true);
+        const now = owned.get(c.id); if (foil && now?.n) await setCount(c, now.n - 1, now.f + 1);
+      }
+      await put('scans', o);
+    }
     if (before) { await del('scans', before.id); scans = scans.filter(o => o !== before); }
     for (const slot of s.slots) if (slot.status === 'sure') { const p = slot.card; slot.card = null; await record(slot, p); }
     scans.unshift(s); await put('scans', s);

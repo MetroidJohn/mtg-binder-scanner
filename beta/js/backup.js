@@ -155,7 +155,7 @@ export function restore(here, saved, replace) {
   const pockets = new Map(), both = new Set();
   for (const s of [...stay, ...come]) if (s.set === ANY) for (const x of s.slots) if (x.one && x.added) { pockets.set(x.added, (pockets.get(x.added) || 0) + 1); if (come.includes(s) && mine.has(x.added)) both.add(x.added); }
   for (const id of both) {
-    const m = mine.get(id), o = saved.owned.find(o => o.id === id), now = owned.get(id) || m, n = o ? Math.min(pockets.get(id), copies(m) + copies(o)) - copies(now) : 0, kind = now.f && !now.n ? 'f' : 'n';
+    const m = mine.get(id), o = saved.owned.find(o => o.id === id), now = owned.get(id) || m, n = o ? Math.min(pockets.get(id), copies(m) + copies(o)) - copies(now) : 0, kind = o?.f && !o.n ? 'f' : 'n';
     if (n > 0) owned.set(id, { ...now, [kind]: now[kind] + n });
   }
   return { sets, scans: [...stay.filter((s, i) => s !== here.scans[i]), ...come], owned: [...owned.values()] };

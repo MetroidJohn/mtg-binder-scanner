@@ -186,11 +186,11 @@ async function fix(s, i) {
     const have = total(need), why = x.status === 'behind' ? `Pocket ${i + 1} is empty. ${num(x.behind)} from a later page shows through.` : `Pocket ${i + 1} is empty.`;
     return show(`Missing: #${need.num} ${need.name}`, () => review(s),
       el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%', className: 'tile' }, pic(need)), el('div', {}, el('p', { className: 'note', textContent: why }), have ? el('p', { textContent: `You already have ${have} of this card.` }) : null, el('button', { textContent: 'I have it now', onclick: () => choose(x.expected) }))),
-      tcgplayer(need), store(need),
+      tcgplayer(need), store(need), games401(need),
       el('details', {}, el('summary', { textContent: 'Not empty? Choose the card in this pocket' }), el('div', { className: 'pair' }, crop(i), el('div', {}, list)), el('div', { className: 'row' }, search)));
   }
   show(`Pocket ${i + 1}`, () => review(s), el('div', { className: 'pair' }, crop(i), el('div', {}, el('button', { textContent: 'Empty pocket', onclick: () => choose(null) }), x.status === 'sure' ? counts(set.cards[x.card]) : null)),
-    ...(x.status === 'sure' ? [tcgplayer(set.cards[x.card]), store(set.cards[x.card])] : []),
+    ...(x.status === 'sure' ? [tcgplayer(set.cards[x.card]), store(set.cards[x.card]), games401(set.cards[x.card])] : []),
     el('p', { className: 'note', textContent: 'Which card is in this pocket?' }), list, el('div', { className: 'row' }, search));
 }
 
@@ -242,6 +242,14 @@ function store(c) {
   }
   box.append(link(searchUrl(c, homeOf(c).name), 'Search the store for this card'));
   return box;
+}
+
+// A link only: 401 Games' terms do not allow automated reading of their site, so no price is looked up.
+function games401(c) {
+  const q = `${c.name.split(' // ')[0]} ${homeOf(c).code.toUpperCase()}`;
+  return section(el('h3', { textContent: '401 Games' }),
+    link(`https://store.401games.ca/search?q=${encodeURIComponent(q)}`, el('span', { textContent: 'See their price and stock on their site' }), buyLine(c, '401 Games')),
+    el('p', { className: 'note', textContent: 'Not counted when picking the cheapest.' }));
 }
 
 // ---------- card list ----------
@@ -298,7 +306,7 @@ const owns = o => [o.n && `${o.n}`, o.f && `${o.f} foil`].filter(Boolean).join('
 function tile(c, place) {
   const o = owned.get(c.id), from = homeOf(c);
   const open = () => show(`#${c.num} ${c.name}`, null, everything || place ? el('p', { className: 'note', textContent: [everything && from.name, place].filter(Boolean).join('. ') }) : null,
-    el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%' , className: 'tile' }, pic(c)), counts(c)), tcgplayer(c), store(c));
+    el('div', { className: 'pair' }, el('div', { style: 'flex:none;width:38%' , className: 'tile' }, pic(c)), counts(c)), tcgplayer(c), store(c), games401(c));
   return el('button', { className: `tile ${o ? 'have' : 'missing'}`, onclick: open }, pic(c), el('b', { textContent: `#${c.num} ${c.name}` }),
     everything ? el('em', { textContent: from.name }) : null, place ? el('em', { textContent: place }) : null,
     el('em', { textContent: o ? `Have ${owns(o)}` : 'Missing' }), el('span', { className: 'price', textContent: money(price(c)) }));

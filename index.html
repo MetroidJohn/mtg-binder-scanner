@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#14201b">
 <title>Binder Scanner</title>
 <script>
-// Mega Scanner 9000 has taken over from this app. This leads there if there are no cards here, or if they have come over already.
+// Mega Scanner has taken over from this app. This leads there if there are no cards here, or if they have come over already.
 try { if (localStorage.getItem('beta:moved') === 'done' || !(localStorage.getItem('set') || localStorage.getItem('test'))) location.replace('../mega-scanner-9000/'); } catch { /* it stays */ }
 </script>
 <link rel="manifest" href="manifest.webmanifest">
@@ -15,7 +15,7 @@ try { if (localStorage.getItem('beta:moved') === 'done' || !(localStorage.getIte
 </head>
 <body>
 <header>
-  <p class="moved"><a href="../mega-scanner-9000/">Mega Scanner 9000 is the new app. Open it to bring your cards over.</a></p>
+  <p class="moved"><a href="../mega-scanner-9000/">Mega Scanner is the new app. Open it to bring your cards over.</a></p>
   <button id="setBtn" class="set">Choose a set</button>
   <nav><button data-tab="scan" class="on">Scan</button><button data-tab="cards">Cards</button><button data-tab="boxes">Box Search</button></nav>
 </header>

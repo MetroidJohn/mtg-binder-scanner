@@ -1,6 +1,6 @@
 # Binder Scanner
 
-> **Binder Scanner has been replaced by [Mega Scanner 9000](https://github.com/MetroidJohn/mega-scanner-9000).** Its page leads there, except on phones whose cards have not come over yet: open the new app, and it asks.
+> **Binder Scanner has been replaced by [Mega Scanner](https://github.com/MetroidJohn/mega-scanner-9000).** Its page leads there, except on phones whose cards have not come over yet: open the new app, and it asks.
 
 What is still here:
 

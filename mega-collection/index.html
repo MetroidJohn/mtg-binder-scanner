@@ -11,6 +11,12 @@
 <meta property="og:url" content="https://metroidjohn.github.io/mtg-binder-scanner/mega-collection/">
 <meta property="og:image" content="https://metroidjohn.github.io/mtg-binder-scanner/mega-collection/preview.jpg">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="version" content="20261225132440">
+<script id="newest">(async () => { try {
+  if (/[?&]v=/.test(location.search)) return history.replaceState(null, '', location.pathname + location.hash);
+  const now = (await (await fetch('version.txt?' + Math.floor(Date.now() / 6e4), { cache: 'no-store' })).text()).trim();
+  if (/^\d+$/.test(now) && now !== document.querySelector('meta[name=version]').content) location.replace('?v=' + now + location.hash);
+} catch { /* without internet the copy will do */ } })();</script>
 <title>My Magic collection</title>
 <style>
 :root { color-scheme:dark; --bg:#14201b; --panel:#1e2d27; --line:#35493f; --text:#eef3ee; --dim:#a9baaf; --go:#e9b949; --ok:#6fd39a; }
